@@ -3,9 +3,9 @@ out vec4 FragColor;
 
 in vec3 FragPos;
 in vec3 Normal;
-in vec2 TexCoords; // add this
+in vec2 TexCoords;
 
-uniform sampler2D texture_diffuse1; // add this
+uniform sampler2D texture_diffuse1;
 uniform vec3 lightPos;
 uniform vec3 viewPos;
 uniform vec3 lightColor;
@@ -30,8 +30,7 @@ void main()
     float spec = pow(max(dot(viewDir, reflectDir), 0.0), 32);
     vec3 specular = specularStrength * spec * lightColor;
         
-    // vec3 result = (ambient + diffuse + specular) * objectColor; -- remove this
-    vec4 texColor = texture(texture_diffuse1, TexCoords); // add this
-    vec3 result = (ambient + diffuse + specular) * texColor.rgb; // add this
+    vec4 texColor = texture(texture_diffuse1, TexCoords);
+    vec3 result = (ambient + diffuse + specular) * texColor.rgb;
     FragColor = vec4(result, 1.0);
 }

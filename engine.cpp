@@ -15,31 +15,15 @@
 #include <unordered_map>
 #include <astralib/astra.h>
 
-
-
-struct mesh {
-    std::vector<glm::vec3> instance_position;
-    std::vector<glm::mat4> instance_model;
-    unsigned int VAO;
-    unsigned int VBO;   
-    unsigned int EBO;
-    unsigned int instance_VBO = 0;
-    unsigned int vao_list;
-    unsigned int index_count;
-    unsigned int texture_ID;
-    std::vector<glm::mat4> instance_models;
-};
-
 static GLFWwindow* window = nullptr;
 static Shader* shaderProgram = nullptr;
-//static unsigned int texture1 = 0;
 
 // frame timing
 static float lastFrame = 0.0f;
 static float deltaTime = 0.0f;
 
 // camera and transformations
-static glm::vec3 cameraPos = glm::vec3(0.0f, 10.0f, 25.0f);
+static glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 10.0f);
 static glm::mat4 view = glm::mat4(1.0f);
 static glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1920.0f / 1080.0f, 0.1f, 100.0f);
 
@@ -117,30 +101,104 @@ bool load_obj(const std::string& obj_path, std::vector<Vertex>& out_vertices, st
     return true;
 }
 
-
 namespace astra {
-    static std::vector<mesh> loaded_meshes;
+    static std::unordered_map<std::string, mesh> loaded_meshes;
+
+    void make_context_current() {
+        
+        glfwMakeContextCurrent(window);
+    }
+
+    void release_context() {
+        glfwMakeContextCurrent(NULL);
+    }
+
+    // get the mesh using its alias, obv
+    mesh* get_mesh(const std::string& alias) {
+        auto it = loaded_meshes.find(alias); 
+        if (it == loaded_meshes.end()) return nullptr;
+        return &it->second; 
+    }
+
+    // for editing obj data
+    void rebuild_matrix(mesh& target_mesh) {
+        glm::mat4 model_matrix = glm::translate(glm::mat4(1.0f), target_mesh.instance_position[0]);
+
+        if (target_mesh.instance_rotation[0].x != 0.0f) 
+            model_matrix = glm::rotate(model_matrix, target_mesh.instance_rotation[0].x, glm::vec3(1.0f, 0.0f, 0.0f));
+        if (target_mesh.instance_rotation[0].y != 0.0f) 
+            model_matrix = glm::rotate(model_matrix, target_mesh.instance_rotation[0].y, glm::vec3(0.0f, 1.0f, 0.0f));
+        if (target_mesh.instance_rotation[0].z != 0.0f) 
+            model_matrix = glm::rotate(model_matrix, target_mesh.instance_rotation[0].z, glm::vec3(0.0f, 0.0f, 1.0f));
+
+        model_matrix = glm::scale(model_matrix, target_mesh.instance_scale[0]);
+        target_mesh.instance_models[0] = model_matrix;
+
+        // temp, change it to be more proper later
+        if (target_mesh.instance_VBO != 0) {
+        glBindBuffer(GL_ARRAY_BUFFER, target_mesh.instance_VBO);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glm::mat4), glm::value_ptr(target_mesh.instance_models[0]));
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
+    }
+    // this is painfull, i hate bare implemntations
+    mesh_editor& mesh_editor::rotate(const glm::vec3& delta_degrees) {
+        if (!target) return *this;
+        target->instance_rotation[0] += glm::radians(delta_degrees);
+        return *this;
+    }
+
+    mesh_editor& mesh_editor::set_rotation(const glm::vec3& new_degrees) {
+        if (!target) return *this;
+        target->instance_rotation[0] = glm::radians(new_degrees);
+        return *this;
+    }
+
+    mesh_editor& mesh_editor::move(const glm::vec3& delta) {
+        if (!target) return *this;
+        target->instance_position[0] += delta;
+        return *this;
+    }
+
+    mesh_editor& mesh_editor::set_position(const glm::vec3& new_position) {
+        if (!target) return *this;
+        target->instance_position[0] = new_position;
+        return *this;
+    }
+
+    mesh_editor edit_obj(const std::string& alias) {
+    mesh* found = get_mesh(alias);
+    if (!found) {
+        std::cout << "alias error : " << std::endl;
+        std::cout << "no mesh found with alias \"" << alias << "\"" << std::endl;
+    }
+        return mesh_editor{ found };
+    }
 
     void init() {
         // buncha glfw stuff, aswell as telling openGL to cull faces for performance aswell as depth
-        std::cout << "Engine Started" << std::endl;
         glfwInit();
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
         glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
         glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
         glfwWindowHint(GLFW_SAMPLES, 4);
-        glfwWindowHint(GLFW_SAMPLES,4);
         window = glfwCreateWindow(1920, 1080, "AstraEngine", NULL, NULL);
-        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        if (!window) {
+            std::cout << "Window creation failed!" << std::endl;
+            return;
+        }
         glfwMakeContextCurrent(window);
+        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
         gladLoadGL(glfwGetProcAddress);
         glClearColor(0.2f,0.3f,0.3f,1.0f);
         glEnable(GL_CULL_FACE); 
         glEnable(GL_DEPTH_TEST); 
         glEnable(GL_MULTISAMPLE); 
         shaderProgram = new Shader("include/shader/shader.vert", "include/shader/shader.frag"); 
+        glfwMakeContextCurrent(NULL);
+        std::cout << "Engine Initilization Complete" << std::endl;
     }
-    void obj_add(const std::string&filepath, const std::string& texturepath, const glm::vec3& position) {
+    void obj_add(const std::string&filepath, const std::string& texturepath, const glm::vec3& position, const glm::vec3& rotation, const std::string& alias) {
         
         mesh local_mesh;
 
@@ -154,12 +212,27 @@ namespace astra {
             std::cout << "failed to load OBJ file at " << filepath << "\n terminating engine" << std::endl;
             std::exit(EXIT_FAILURE);
         }
+        if (loaded_meshes.count(alias)) { 
+        std::cout << "alias error : " << std::endl;
+        std::cout << "alias \"" << alias << "\" already exists\nterminating engine" << std::endl;
+        std::exit(EXIT_FAILURE);
+        }
+
         local_mesh.index_count = static_cast<unsigned int>(local_indices.size());
+        local_mesh.instance_position.push_back(position);
+        local_mesh.instance_rotation.push_back(glm::radians(rotation));
+        local_mesh.instance_scale.push_back(glm::vec3(1.0f));
 
-        //glm::mat4 model_matrix = glm::scale(glm::mat4(1.0f), glm::vec3(0.1f));
+        glm::mat4 model_matrix = glm::translate(glm::mat4(1.0f), local_mesh.instance_position[0]);
 
-        glm::mat4 model_matrix = glm::translate(glm::mat4(1.0f), position);
-        model_matrix = glm::scale(model_matrix, glm::vec3(0.1f));
+        if (local_mesh.instance_rotation[0].x != 0.0f) 
+            model_matrix = glm::rotate(model_matrix, local_mesh.instance_rotation[0].x, glm::vec3(1.0f, 0.0f, 0.0f));
+        if (local_mesh.instance_rotation[0].y != 0.0f) 
+            model_matrix = glm::rotate(model_matrix, local_mesh.instance_rotation[0].y, glm::vec3(0.0f, 1.0f, 0.0f));
+        if (local_mesh.instance_rotation[0].z != 0.0f) 
+            model_matrix = glm::rotate(model_matrix, local_mesh.instance_rotation[0].z, glm::vec3(0.0f, 0.0f, 1.0f));
+
+        model_matrix = glm::scale(model_matrix, local_mesh.instance_scale[0]);
 
         local_mesh.instance_models.push_back(model_matrix);
 
@@ -187,27 +260,29 @@ namespace astra {
         
         // position attribute
         glEnableVertexAttribArray(0);
-        glVertexAttribPointer(0,3, GL_FLOAT,GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, Position));
+        glVertexAttribPointer(0, 3, GL_FLOAT,GL_FALSE, sizeof(Vertex), (void*)(uintptr_t)offsetof(Vertex, Position));
 
         // normal attribute
-
         glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1,3, GL_FLOAT,GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, Normal));
+        glVertexAttribPointer(1, 3, GL_FLOAT,GL_FALSE, sizeof(Vertex), (void*)(uintptr_t)offsetof(Vertex, Normal));
 
         // UV texture attribute
         glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2,2, GL_FLOAT,GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, TexCoords));
+        glVertexAttribPointer(2, 2, GL_FLOAT,GL_FALSE, sizeof(Vertex), (void*)(uintptr_t)offsetof(Vertex, TexCoords));
 
         // setting up instance VBO
         glGenBuffers(1, &local_mesh.instance_VBO);
         glBindBuffer(GL_ARRAY_BUFFER, local_mesh.instance_VBO);
         glBufferData(GL_ARRAY_BUFFER, local_mesh.instance_models.size() * sizeof(glm::mat4), local_mesh.instance_models.data(), GL_STATIC_DRAW);
         // a loop from location 1 to 4 setting up glVertexAttribPointer and calling glVertexAtrribDivisor
+        std::size_t vec4Size = sizeof(glm::vec4);
         for (unsigned int i = 0; i < 4; i++) {
             glEnableVertexAttribArray(3 + i);
-            glVertexAttribPointer(3 + i, 4 ,GL_FLOAT, GL_FALSE, sizeof(glm::mat4), (void*)(i * sizeof(glm::vec4)));
+            glVertexAttribPointer(3 + i, 4, GL_FLOAT, GL_FALSE, sizeof(glm::mat4), (void*)(i * sizeof(glm::vec4)));
             glVertexAttribDivisor(3 + i, 1);
         }
+
+
 
     stbi_set_flip_vertically_on_load(true);
     glGenTextures(1, &local_mesh.texture_ID);
@@ -230,29 +305,24 @@ namespace astra {
     }
     stbi_image_free(data);
     glBindVertexArray(0);
-    loaded_meshes.push_back(local_mesh);
+    loaded_meshes.emplace(alias, std::move(local_mesh));
     }
 
-    void render() {
-    //glPolygonMode(GL_FRONT_AND_BACK,GL_LINE); -- debug
+    // render func
+    static bool is_running = true;
+    bool is_render_running() {
+        return is_running;
+    }
+    void render(bool debug) {
+    glfwMakeContextCurrent(window);  // claim context on this thread
+    gladLoadGL(glfwGetProcAddress);
+    if (debug == true) {
+        glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
+    }
 
-    double mouseX = 0.0, mouseY = 0.0;
-    std::cout << "Engine Render" << std::endl;
+    std::cout << "Engine Render Started" << std::endl;
     // render loop
         while(!glfwWindowShouldClose(window)) { 
-
-            // get mouse position relative to window center
-            glfwGetCursorPos(window, &mouseX, &mouseY);
-
-            // convert mouse coordinates to rotation angles in radians
-            float rotY = static_cast<float>((mouseX - 960.0) * 0.005); // Horizontal rotation
-            float rotX = static_cast<float>((mouseY - 540.0) * 0.005); // Vertical rotation
-
-            // apply rotation to model matrix
-            glm::mat4 model_matrix = glm::scale(glm::mat4(1.0f), glm::vec3(0.1f));
-            model_matrix = glm::rotate(model_matrix, rotY, glm::vec3(0.0f, 1.0f, 0.0f));
-            model_matrix = glm::rotate(model_matrix, rotX, glm::vec3(1.0f, 0.0f, 0.0f));
-
             // standard deltatime
             float currentFrame = (float)glfwGetTime();
             float deltaTime = currentFrame - lastFrame;
@@ -268,26 +338,23 @@ namespace astra {
 
             glUniformMatrix4fv(glGetUniformLocation(shaderProgram->ID, "view"), 1, GL_FALSE, glm::value_ptr(view)); 
             glUniformMatrix4fv(glGetUniformLocation(shaderProgram->ID, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+            
 
-            for(auto& mesh : loaded_meshes) {
+            for(auto& [alias, mesh] : loaded_meshes) {
+                rebuild_matrix(mesh);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, mesh.texture_ID);
+                shaderProgram->use(); 
+                glUniform1i(glGetUniformLocation(shaderProgram->ID, "texture_diffuse1"), 0);
             // update transformation for the first instance of each mesh
             if (!mesh.instance_models.empty()) {
-                    glm::mat4 model_matrix = mesh.instance_models[0]; 
-        
-                    // Apply rotation on top of the existing position
-                    model_matrix = glm::rotate(model_matrix, rotY, glm::vec3(0.0f, 1.0f, 0.0f));
-                    model_matrix = glm::rotate(model_matrix, rotX, glm::vec3(1.0f, 0.0f, 0.0f));
-
-                    // Update the instance VBO buffer with the newly transformed matrix
                     glBindBuffer(GL_ARRAY_BUFFER, mesh.instance_VBO);
-                    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glm::mat4), glm::value_ptr(model_matrix));
+                    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glm::mat4), glm::value_ptr(mesh.instance_models[0]));
                 }
 
                 // bind mesh-specific texture
-                glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, mesh.texture_ID);
                 glUniform1i(glGetUniformLocation(shaderProgram->ID, "texture_diffuse1"), 0);
-
                 // bind mesh-specific VAO and finnaly draw
                 glBindVertexArray(mesh.VAO);
                 glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(mesh.index_count), GL_UNSIGNED_INT, 0, static_cast<GLsizei>(mesh.instance_models.size()));
@@ -296,8 +363,9 @@ namespace astra {
             glfwSwapBuffers(window);
             glfwPollEvents();
         }
-        std::cout << "Engine Stop Render" << std::endl;
+        std::cout << "Engine Render Stopped" << std::endl;
         glfwTerminate();
+        is_running = false;
         std::cout << "Engine Terminate" << std::endl;
     }
 }
