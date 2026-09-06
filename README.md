@@ -14,7 +14,7 @@ I hope that this engine will eventually be developed further into something more
 there are shaders by default, sadly you cant change them, yet but i will add that eventually
 ill also eventually add the capablity to edit the camera  
 
-basic example of pissble things
+basic example of possible things
 ```cpp
 astra::init();                          // initialize the engine
 astra::make_context_current();          // claim OpenGL context
@@ -28,6 +28,6 @@ astra::obj_add(                         // add an object
 astra::release_context();               // release context
 astra::render(false);                   // render
 ```
-you can check main.cpp for how game logic could be implemented  
+you can check main.cpp for how game logic could be implemented through threading  
 you could read astra.h in astralib within the include for a bit more info  
 eventually more will be added

@@ -9,13 +9,15 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
-#include <GLFW/glfw3.h>
+#include <SDL3/SDL.h>
 #include <shader/shader.h>
 #include <vector>
 #include <unordered_map>
 #include <astralib/astra.h>
 
-static GLFWwindow* window = nullptr;
+//static GLFWwindow* window = nullptr; -- to be removed
+static SDL_Window* sdl_window = nullptr;
+static SDL_GLContext gl_context = nullptr;
 static Shader* shaderProgram = nullptr;
 
 // frame timing
@@ -105,12 +107,11 @@ namespace astra {
     static std::unordered_map<std::string, mesh> loaded_meshes;
 
     void make_context_current() {
-        
-        glfwMakeContextCurrent(window);
+        SDL_GL_MakeCurrent(sdl_window, gl_context);
     }
 
     void release_context() {
-        glfwMakeContextCurrent(NULL);
+        SDL_GL_MakeCurrent(nullptr, nullptr);
     }
 
     // get the mesh using its alias, obv
@@ -175,29 +176,50 @@ namespace astra {
         return mesh_editor{ found };
     }
 
+    // init ---------------------
     void init() {
-        // buncha glfw stuff, aswell as telling openGL to cull faces for performance aswell as depth
-        glfwInit();
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-        glfwWindowHint(GLFW_SAMPLES, 4);
-        window = glfwCreateWindow(1920, 1080, "AstraEngine", NULL, NULL);
-        if (!window) {
+        // buncha sdl stuff, aswell as telling openGL to cull faces for performance aswell as doing depth
+        SDL_Init(SDL_INIT_VIDEO);
+        // create window with OpenGL flags
+        // sdl_window = SDL_CreateWindow("AstraEngine",1920, 1080,SDL_WINDOW_OPENGL); -- to be removed
+        sdl_window = SDL_CreateWindow(
+            "AstraEngine",
+            1920, 1080,
+            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
+        );
+        if (!sdl_window) {
             std::cout << "Window creation failed!" << std::endl;
             return;
         }
-        glfwMakeContextCurrent(window);
-        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-        gladLoadGL(glfwGetProcAddress);
+        // center window
+        SDL_DisplayID display = SDL_GetPrimaryDisplay();
+        SDL_Rect bounds;
+        SDL_GetDisplayBounds(display, &bounds);
+        int x = (bounds.w - 1920) / 2;
+        int y = (bounds.h - 1080) / 2;
+        SDL_SetWindowPosition(sdl_window, x, y);
+        // create GL context with your version hints
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+        gl_context = SDL_GL_CreateContext(sdl_window);
+        SDL_GL_MakeCurrent(sdl_window, gl_context);
+        SDL_GL_SetSwapInterval(1); // Vsync -- to be removed
+        // hide cursor
+        SDL_HideCursor();
+        // load GL functions
+        gladLoadGL(SDL_GL_GetProcAddress);
         glClearColor(0.2f,0.3f,0.3f,1.0f);
         glEnable(GL_CULL_FACE); 
         glEnable(GL_DEPTH_TEST); 
         glEnable(GL_MULTISAMPLE); 
         shaderProgram = new Shader("include/shader/shader.vert", "include/shader/shader.frag"); 
-        glfwMakeContextCurrent(NULL);
+        SDL_GL_MakeCurrent(nullptr, nullptr);
         std::cout << "Engine Initilization Complete" << std::endl;
     }
+
+    // obj add -----------------
     void obj_add(const std::string&filepath, const std::string& texturepath, const glm::vec3& position, const glm::vec3& rotation, const std::string& alias) {
         
         mesh local_mesh;
@@ -308,23 +330,35 @@ namespace astra {
     loaded_meshes.emplace(alias, std::move(local_mesh));
     }
 
-    // render func
+    // render func ----------
     static bool is_running = true;
     bool is_render_running() {
         return is_running;
     }
     void render(bool debug) {
-    glfwMakeContextCurrent(window);  // claim context on this thread
-    gladLoadGL(glfwGetProcAddress);
+    SDL_GL_MakeCurrent(sdl_window, gl_context);  // claim context on this thread
     if (debug == true) {
         glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
     }
 
     std::cout << "Engine Render Started" << std::endl;
     // render loop
-        while(!glfwWindowShouldClose(window)) { 
+        while(sdl_window != nullptr) { 
+            SDL_Event event;  // add: event structure
+            while (SDL_PollEvent(&event)) {  // add: poll events
+                if (event.type == SDL_EVENT_QUIT) {  // add: check for quit
+                    sdl_window = nullptr;  // add: exit loop
+                }
+                if (event.type == SDL_EVENT_WINDOW_RESIZED) {  // add: handle resize
+                int width, height;
+                SDL_GetWindowSize(sdl_window, &width, &height);  // add: get new dimensions
+                glViewport(0, 0, width, height);  // add: update GL viewport
+                // optionally recalculate projection if aspect ratio changed
+                projection = glm::perspective(glm::radians(45.0f), (float)width / (float)height, 0.1f, 100.0f);
+                }
+            }
             // standard deltatime
-            float currentFrame = (float)glfwGetTime();
+            float currentFrame = (float)SDL_GetTicks() / 1000.0f;
             float deltaTime = currentFrame - lastFrame;
             lastFrame = currentFrame;
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -360,11 +394,12 @@ namespace astra {
                 glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(mesh.index_count), GL_UNSIGNED_INT, 0, static_cast<GLsizei>(mesh.instance_models.size()));
             }
 
-            glfwSwapBuffers(window);
-            glfwPollEvents();
+           SDL_GL_SwapWindow(sdl_window);
         }
         std::cout << "Engine Render Stopped" << std::endl;
-        glfwTerminate();
+        SDL_GL_DestroyContext(gl_context);
+        SDL_DestroyWindow(sdl_window);
+        SDL_Quit();
         is_running = false;
         std::cout << "Engine Terminate" << std::endl;
     }
