@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>  
 #include <glm/glm.hpp>
 
 namespace astra {
@@ -18,13 +19,34 @@ namespace astra {
         std::vector<glm::mat4> instance_models;
     };
 
-    // initilization related
-    void init(); //initalites the window and some glfw settings
+    struct object;
+    // this acts as the root, holding the model itself and containg its instances
+    struct model {
+        unsigned int VAO;   
+        unsigned int VBO; 
+        unsigned int EBO; 
+        unsigned int instance_VBO = 0; 
+        unsigned int index_count;
+        unsigned int texture_ID;
+        std::vector<object*> users;
+        };
     
-    // obj/mesh related
-    mesh* get_mesh(const std::string& alias);
+    // this acts as the instance of the root, bascicly in godot terms, its child
+    struct object {
+        glm::vec3 position;
+        glm::vec3 rotation;           
+        glm::vec3 scale;
+        glm::mat4 matrix = glm::mat4(1.0f);
+        model* parent = nullptr;
+    };
+
+    // initilization related
+    void init();
+    
+
+    object* get_object(const std::string& alias);
     struct mesh_editor {
-        mesh* target;
+        object* target;
 
         mesh_editor& rotate(const glm::vec3& delta_degrees);
         mesh_editor& set_rotation(const glm::vec3& new_degrees);
