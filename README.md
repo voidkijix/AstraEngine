@@ -6,29 +6,47 @@ the Free Software Foundation, version 3 of the License.
 
 > [!NOTE]
 > This engine will have a vulkan rewrite in due time
+> A rust repositry will also exist in due time
   
-This engine as we speak is simple and cannot do more beyond render a .obj and attach a jpg with some shaders and lighting  
-Ill eventually add more to this engine in due time, but for now bear with this   
+This engine is simple though limited as we speak, but hopefully in the near future at some point it should be pretty decent to be used for real projects 
+Ill eventually add more to this engine in due time, but for now bear with this  
 I hope that this engine will eventually be developed further into something more grand  
   
-there are shaders by default, sadly you cant change them yet, but i will add that eventually  
-ill also eventually add the capablity to edit the camera  
+there are shaders by default, sadly you cant change them yet, but i plan to make it changeable  
+i plan to eventually add the capablity to edit the camera alongside that  
+  
+astra.h is the core api of this enginem  Interacting directly with the engine using an ECS system  
+navis.h is the abstraction of astra.h made simply for ease of use  
 
-basic example of possible things
+basic example of possible things using astra and navis  
 ```cpp
-astra::init();                          // initialize the engine
-astra::make_context_current();          // claim OpenGL context
-astra::obj_add(                         // add an object
-    "path/to/model.obj", 
-    "path/to/texture.jpg", 
-    glm::vec3(0.0f, 0.0f, 0.0f),       // position
-    glm::vec3(0.0f, 0.0f, 0.0f),       // rotation (degrees)
-    "alias"
-);
-astra::release_context();               // release context
-astra::render(false);                   // render
+#include <astralib/astra.h>
+#include <astralib/navis.h>
+#include <thread>
+
+int main() {
+    astra::init();                          // initialize the engine
+    astra::make_context_current();          // claim OpenGL context
+
+    astra::model* le_model = astra::load_model("temp/model.obj", "temp/texture.jpg"); // add a model
+    navis::spawn(                           // add the instance using the model
+        "entity",                           // name of the instance
+        le_model,                           // the model that was added as seen above
+        glm::vec3(0.0f, 0.0f, -30.0f));     // the position of the instance
+
+    navis::get_entity("entity").position.x += 1.0f;  // move it one unit to the right
+
+    astra::release_context();               // release context
+
+    // render, false for no wireframes
+    std::thread render_thread([] { astra::render(false); });
+    render_thread.join();
+}
 ```
-you can check main.cpp for how game logic could be implemented through threading  
-i will eventually make it a queue instead rather than threading  
-you could read astra.h in astralib within the include for a bit more info  
-eventually more will be added  
+you can check using_astra.cpp for how a more direct aproach with api using astra.h only and skipping navis.h, more complex projects could use this alongside navis for things navis cannot do, though using purley astra.h is fully possible  
+in other words navis.h is optional as astra.h is the main api  
+  
+i will eventually implement queue instead of threading  
+you could read astra.h and navis.h in astralib within the include for a bit more info  
+  
+hopefully within due time more features should exist  
