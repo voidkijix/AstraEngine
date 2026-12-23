@@ -5,7 +5,7 @@ it under the terms of the GNU General Public License as published by
 the Free Software Foundation, version 3 of the License.
 
 > [!NOTE]
-> This engine will have a vulkan rewrite in due time
+> This engine will have a vulkan rewrite in due time  
 > A rust repositry will also exist in due time
   
 This engine is simple though limited as we speak, but hopefully in the near future at some point it should be pretty decent to be used for real projects 
@@ -39,8 +39,9 @@ int main() {
     astra::release_context();               // release context
 
     // render, false for no wireframes
-    std::thread render_thread([] { astra::render(false); });
-    render_thread.join();
+    astra::render(false);
+    astra::cleanup();
+    return 0;
 }
 ```
 you can check using_astra.cpp for how a more direct aproach with api using astra.h only and skipping navis.h, more complex projects could use this alongside navis for things navis cannot do, though using purley astra.h is fully possible  

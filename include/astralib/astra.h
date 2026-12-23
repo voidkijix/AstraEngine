@@ -8,6 +8,13 @@
 #include <cstdlib>
 
 namespace astra {
+
+    enum class renderer_type { opengl, vulkan };
+    struct init_settings {
+        renderer_type renderer = renderer_type::opengl;
+        bool vsync = true;
+    };
+
     // entity itself ---
     using entity = uint32_t;
     inline std::vector<std::string> names;
@@ -20,7 +27,7 @@ namespace astra {
     inline entity find_entity(const std::string& name) {
         for (entity entity_id = 0; entity_id < names.size(); entity_id++)
         if (names[entity_id] == name) return entity_id;
-        std::cerr << "no entity named \"" << name << "\"\n";
+        std::cout << "no entity named" << name << std::endl;
         std::abort();
     }
     // components ---
@@ -39,31 +46,49 @@ namespace astra {
         unsigned int instance_VBO = 0; 
         unsigned int index_count;
         unsigned int texture_ID;
+        std::string texture_path;
         std::string path;
     };
 
     struct mesh_ref {
         model* shared = nullptr;
     };
+    
+    // the real confusing stuff
+    struct pool_base;
+    inline std::vector<pool_base*> all_pools; // every pool that exists
+
+    struct pool_base {
+        pool_base() { all_pools.push_back(this); } // each pool lists itself when created
+        virtual void reset() = 0;                  // each pool type knows how to empty itself
+    };
 
     template <class component_type>
-    struct pool {
+    struct pool : pool_base {
         std::vector<std::optional<component_type>> items;
+
+        void reset() override {
+            // destroy the components and free the memory
+            std::vector<std::optional<component_type>>().swap(items);
+        }
     };
-    // the real confusing stuff
     template <class component_type>
     pool<component_type>& pool_of() {
-        static pool<component_type> the_pool;
+        static pool<component_type> the_pool; // constructed once thus so listed once
         return the_pool;
     }
-
+    
     template <class component_type>
     void add_component(entity entity_id, const component_type& value) {
+        if (entity_id >= names.size()) {
+        std::cout << "add_component: invalid entity " << entity_id << std::endl;
+        std::abort();
+        }
         auto& items = pool_of<component_type>().items;
         if (entity_id >= items.size()) items.resize(entity_id + 1);
         items[entity_id] = value;
     }
-
+    // try_get is a softer ver of get, some people asked about it so here
     template <class component_type>
     component_type* try_get(entity entity_id) {
         auto& items = pool_of<component_type>().items;
@@ -74,26 +99,28 @@ namespace astra {
     template <class component_type>
     component_type& get(entity entity_id) {
         component_type* found = try_get<component_type>(entity_id);
-        if (!found) {
-            std::cerr << "entity \"" << names[entity_id] << "\" is missing a component\n";
-            std::abort();
+        if (found) return *found;
+
+        if (entity_id >= names.size()) {
+            std::cout << "get: invalid entity " << entity_id << std::endl;
+        } 
+        else {
+            std::cout << "get: entity " << names[entity_id] << " is missing a component" << std::endl;
         }
-        return *found;
-    }
+    std::abort();
+}
 
     model* load_model(const std::string& obj_path, const std::string& texture_path);
     // initilization related shenanigans
-    void init();
-
-
-    
+    bool init();
     // render related
     bool is_render_running(); // a boolean for when the render is running its kinda obv
     void render(bool debug);  // the render func, the bool is for wireframes
     // window/context related
     void make_context_current();  // helper function to handle contexts/windows will be useless after adding queues
     void release_context();  // helper function to handle contexts/windows will be useless after adding queues
-    // not done
+    // cleanup related
     void cleanup();
+    // not done
     bool should_close();
 }

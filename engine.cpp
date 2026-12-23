@@ -11,9 +11,11 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <SDL3/SDL.h>
 #include <shader/shader.h>
+#include <atomic>
 #include <memory>
 #include <vector>
-#include <unordered_map>
+#include <tuple>
+#include <algorithm>
 #include <astralib/astra.h>
 
 static SDL_Window* sdl_window = nullptr;
@@ -34,7 +36,17 @@ struct Vertex {
     glm::vec3 Normal;
     glm::vec2 TexCoords;
 };
-
+struct corner_key {
+    int vertex_index;
+    int normal_index;     // -1 means none
+    int texcoord_index;   // -1 means none
+    std::size_t position;
+};
+// ordering for std::sort
+bool key_less(const corner_key& left, const corner_key& right) {
+    return std::tie(left.vertex_index, left.normal_index, left.texcoord_index)
+         < std::tie(right.vertex_index, right.normal_index, right.texcoord_index);
+}
 std::vector<Vertex> vertices;
 std::vector<unsigned int> indices;
 bool load_obj(const std::string& obj_path, std::vector<Vertex>& out_vertices, std::vector<unsigned int>& out_indices) {
@@ -49,64 +61,121 @@ bool load_obj(const std::string& obj_path, std::vector<Vertex>& out_vertices, st
     bool triangulate = true;
     std::string warn, err;
     if (!tinyobj::LoadObj(&attrib, &shapes, &material, &warn, &err, obj_path.c_str(), nullptr, triangulate)) {
-        std::cout << "obj error : " << std::endl;
-        std::cout << "failed to load obj at " << obj_path << "\nterminating engine" << std::endl;
+        std::cout << "failed to load obj at " << obj_path << " (using fallback)" << std::endl;
         std::cout << err << std::endl;
         return false;     
     }
-
-    std::unordered_map<std::string, unsigned int> unique_vertices;
-
-    for (const auto& shape : shapes) {
-        for (const auto& index : shape.mesh.indices) {
-            Vertex vertex{};
-
-            // extract position
-            vertex.Position = {
-                attrib.vertices[3 * index.vertex_index + 0],
-                attrib.vertices[3 * index.vertex_index + 1],
-                attrib.vertices[3 * index.vertex_index + 2]
-            };
-
-            // extract normal if its there
-            if (index.normal_index >= 0) {
-                vertex.Normal = {
-                    attrib.normals[3 * index.normal_index + 0],
-                    attrib.normals[3 * index.normal_index + 1],
-                    attrib.normals[3 * index.normal_index + 2]
-                };
+            // try to optimize like a good dev, feel like a bozo, figure it out, feel smart, relize it took 1h to do this :|
+            // in the end a random guy in stackoverflow saved my sanity
+            // this is so we dont use unordered_map anymore, this will be good for bigger models
+            std::vector<corner_key> corners; 
+            for (const auto& shape : shapes) {
+                for (const auto& index : shape.mesh.indices) {
+                    if (index.vertex_index < 0 || static_cast<std::size_t>(index.vertex_index) >= attrib.vertices.size() / 3) {
+                        std::cout << "bad vertex index in " << obj_path << std::endl;
+                        return false;
+                    }  
+                    if (index.normal_index >= 0 && static_cast<std::size_t>(index.normal_index) >= attrib.normals.size() / 3) {
+                        std::cout << "bad normal index in " << obj_path << std::endl;
+                        return false;
+                    }
+                    if (index.texcoord_index >= 0 && static_cast<std::size_t>(index.texcoord_index) >= attrib.texcoords.size() / 2) {
+                        std::cout << "bad texcoord index in " << obj_path << std::endl;
+                    return false;
+                    }  
+                    corners.push_back({index.vertex_index, index.normal_index,
+                                    index.texcoord_index, corners.size()});
+                }
             }
-            else {
-                vertex.Normal = glm::vec3(0.0f,1.0f,0.0f);
-            }
-            // extracts the UV cords if its there
-            if (index.texcoord_index >= 0) {
-                vertex.TexCoords = {
-                    attrib.texcoords[2 * index.texcoord_index + 0],
-                    attrib.texcoords[2 * index.texcoord_index + 1]
-                };
-            }
-            else {
-                vertex.TexCoords = glm::vec2(0.0f,0.0f);
-            }
-            // hash key, for duplication
-            std::string key = std::to_string(index.vertex_index) + "_" +
-                std::to_string(index.normal_index >= 0 ? index.normal_index : -1) + "_" +
-                std::to_string(index.texcoord_index >= 0 ? index.texcoord_index : -1);
-            
+            // corners with the same three indices go next to each other
+            std::sort(corners.begin(), corners.end(), key_less);
 
-            if (unique_vertices.count(key) == 0) {
-                unique_vertices[key] = static_cast<unsigned int>(out_vertices.size());
-                out_vertices.push_back(vertex);
+            // one slot per corner so it can be filled in any order
+            out_indices.resize(corners.size());
+
+            // one vertex per group of identical corners
+            for (std::size_t i = 0; i < corners.size(); i++) {
+                const corner_key& corner = corners[i];
+
+                // checks if this combination hasnt had a vertex built for it yet
+                const bool is_new = (i == 0) || key_less(corners[i - 1], corner);
+
+                if (is_new) {
+                    Vertex vertex{};
+
+                    vertex.Position = {
+                        attrib.vertices[3 * corner.vertex_index + 0],
+                        attrib.vertices[3 * corner.vertex_index + 1],
+                        attrib.vertices[3 * corner.vertex_index + 2]
+                    };
+
+                    if (corner.normal_index >= 0) {
+                        vertex.Normal = {
+                            attrib.normals[3 * corner.normal_index + 0],
+                            attrib.normals[3 * corner.normal_index + 1],
+                            attrib.normals[3 * corner.normal_index + 2]
+                        };
+                    } else {
+                        vertex.Normal = glm::vec3(0.0f, 1.0f, 0.0f); // default points up
+                    }
+
+                    if (corner.texcoord_index >= 0) {
+                        vertex.TexCoords = {
+                            attrib.texcoords[2 * corner.texcoord_index + 0],
+                            attrib.texcoords[2 * corner.texcoord_index + 1]
+                        };
+                    } else {
+                        vertex.TexCoords = glm::vec2(0.0f, 0.0f);
+                    }
+
+                    out_vertices.push_back(vertex);
+                }
+
+                // runs for EVERY corner, point its original slot at the latest vertex
+                out_indices[corner.position] = static_cast<unsigned int>(out_vertices.size() - 1);
             }
-            out_indices.push_back(unique_vertices[key]);
+            return true;
+}
+// fallback shenanigens
+void make_fallback_cube(std::vector<Vertex>& out_vertices, std::vector<unsigned int>& out_indices) {
+    // load_obj may have half filled these before failing so this is neccecary
+    out_vertices.clear();
+    out_indices.clear();
+
+    // this is just a cube, why manually write it? cus using a .obj isnt practical for fallback models, or it might be but i dont agree
+    struct face_axes { glm::vec3 normal, right, up; };
+    const face_axes faces[] = {
+        {{ 1, 0, 0}, { 0, 0,-1}, {0, 1, 0}},
+        {{-1, 0, 0}, { 0, 0, 1}, {0, 1, 0}},
+        {{ 0, 1, 0}, { 1, 0, 0}, {0, 0,-1}},
+        {{ 0,-1, 0}, { 1, 0, 0}, {0, 0, 1}},
+        {{ 0, 0, 1}, { 1, 0, 0}, {0, 1, 0}},
+        {{ 0, 0,-1}, {-1, 0, 0}, {0, 1, 0}},
+    };
+
+    for (const face_axes& face : faces) {
+        const auto first = static_cast<unsigned int>(out_vertices.size());
+
+        // corners in counte clockwise order from bottom left to bottom right to top right to top left
+        const glm::vec2 corners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        for (const glm::vec2& corner : corners) {
+            // this breaks 90% of the time i touch it, so whatever
+            const glm::vec3 position = face.normal * 0.5f
+                                     + face.right * (corner.x - 0.5f)
+                                     + face.up * (corner.y - 0.5f);
+            out_vertices.push_back({position, face.normal, corner});
+        }
+
+        // i hate this, its ugly
+        for (unsigned int offset : {0u, 1u, 2u, 0u, 2u, 3u}) {
+            out_indices.push_back(first + offset);
         }
     }
-    return true;
 }
 
 namespace astra {
     static std::vector<std::unique_ptr<model>> all_models;
+    static std::atomic<bool> is_running = true; // variables hate me, threads love me
 
     void make_context_current() {
         SDL_GL_MakeCurrent(sdl_window, gl_context);
@@ -125,20 +194,28 @@ namespace astra {
         if (t.rotation.y != 0.0f)
             model_matrix = glm::rotate(model_matrix, t.rotation.y, glm::vec3(0.0f, 1.0f, 0.0f));
         if (t.rotation.z != 0.0f)
-            model_matrix = glm::rotate(model_matrix, t.rotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
+        model_matrix = glm::rotate(model_matrix, t.rotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
+    
+    model_matrix = glm::scale(model_matrix, t.scale);
+    t.matrix = model_matrix;
+}
 
-        model_matrix = glm::scale(model_matrix, t.scale);
-        t.matrix = model_matrix;
-    }
-
-    // init ---------------------
-    void init() {
-        // buncha sdl stuff, aswell as telling openGL to cull faces for performance aswell as doing depth
-        // debug
+// init ---------------------
+bool init() {
+    std::cout << "Engine Initilization" << std::endl;
+    is_running = true;
+    // buncha sdl shenaigans, aswell as telling openGL to cull faces for performance aswell
         if (!SDL_Init(SDL_INIT_VIDEO)) {
             std::cout << "SDL_Init failed: " << SDL_GetError() << std::endl;
-            return;
+            cleanup();
+            return false;
         }
+        // set SDL openGL attributes before window creation not after, found that out a bit too late
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
         // create window with OpenGL flags
         sdl_window = SDL_CreateWindow(
             "AstraEngine",
@@ -147,7 +224,8 @@ namespace astra {
         );
         if (!sdl_window) {
             std::cout << "Window creation failed!" << std::endl;
-            return;
+            cleanup();
+            return false;
         }
         // center window
         SDL_DisplayID display = SDL_GetPrimaryDisplay();
@@ -156,53 +234,70 @@ namespace astra {
         int x = (bounds.w - 1920) / 2;
         int y = (bounds.h - 1080) / 2;
         SDL_SetWindowPosition(sdl_window, x, y);
-        // create GL context with version hints
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
         gl_context = SDL_GL_CreateContext(sdl_window);
-        // debug
+        // used to be debug, but now its actually a feature
         if (!gl_context) {
             std::cout << "GL context creation failed: " << SDL_GetError() << std::endl;
-            return;
+            cleanup();
+            return false;
         }
         SDL_GL_MakeCurrent(sdl_window, gl_context);
-        SDL_GL_SetSwapInterval(1); // Vsync -- to be removed
+        SDL_GL_SetSwapInterval(1); // Vsync -- TODO: to be removed and make it optional
         // hide cursor
         SDL_HideCursor();
-        // load GL functions
-        gladLoadGL(SDL_GL_GetProcAddress);
-        glClearColor(0.2f,0.3f,0.3f,1.0f);
+        // load GL functions and exit cleanly if it fails
+        if (!gladLoadGL(SDL_GL_GetProcAddress)) {
+            std::cout << "init: failed to load OpenGL functions" << std::endl;
+            cleanup();
+            return false;
+        }
+        glClearColor(0.03f, 0.03f, 0.03f, 1.0f);
         glEnable(GL_CULL_FACE); 
         glEnable(GL_DEPTH_TEST); 
         glEnable(GL_MULTISAMPLE); 
         shaderProgram = new Shader("include/shader/shader.vert", "include/shader/shader.frag"); 
         SDL_GL_MakeCurrent(nullptr, nullptr);
-        std::cout << "Engine Initilization Complete" << std::endl;
+        return true;
     }
+        // fallback textures
+        constexpr unsigned char fallback_pixels[] = {
+            255, 0, 255, 255,    0, 0, 0, 255,       // magenta, black
+            0, 0, 0, 255,        255, 0, 255, 255    // black, magenta
+        };
+        constexpr int fallback_size = 2;
         model* load_model(const std::string& obj_path, const std::string& texture_path) {
 
-        // 1. already loaded? loop over all_models, compare m->path with obj_path,
-        //    and if one matches, return m.get()
         for (const auto& existing : all_models) {
-            if (existing->path == obj_path) {
-                return existing.get();
+            // reuse only if both files match
+            if (existing->path == obj_path && existing->texture_path == texture_path) {
+            return existing.get();
             }
         }
 
-        // 2. not loaded, so make a new one
+        // not loaded? bummer, make a new one
         auto m = std::make_unique<model>();
-            std::vector<Vertex> local_vertices;   // local vertex container
-            std::vector<unsigned int> local_indices; // local indices container
-
+        std::vector<Vertex> local_vertices;   // local vertex container
+        std::vector<unsigned int> local_indices; // local indices container
+        
         if (!load_obj(obj_path, local_vertices, local_indices)) {
-            std::cout << "obj error : " << std::endl;
-            std::exit(EXIT_FAILURE);
+            std::cout << "obj error at " << obj_path << " (using fallback)" << std::endl;
+            make_fallback_cube(local_vertices, local_indices);
         }
-
+        
         m->index_count = static_cast<unsigned int>(local_indices.size());
+        // this is a little bit messy
+        int width, height, nrChannels;
+        stbi_set_flip_vertically_on_load(true);
+        unsigned char* data = stbi_load(texture_path.c_str(), &width, &height, &nrChannels, 4); // needs to be 4 channels cus textures
 
+        // so the engine doesnt crash from just one textrure
+        const unsigned char* pixels = data;
+        const bool missing_texture = (data == nullptr);
+        if (missing_texture) {
+            std::cout << "warning: could not load texture " << texture_path << " (using fallback)" << std::endl;
+            pixels = fallback_pixels;
+            width = height = fallback_size;
+        }
         // AAAAAAAAAAAAAAAAAAAAAAA
         glGenVertexArrays(1, &m->VAO);
         glBindVertexArray(m->VAO);
@@ -249,37 +344,27 @@ namespace astra {
             glVertexAttribDivisor(3 + i, 1);
         }
 
-        stbi_set_flip_vertically_on_load(true);
         glGenTextures(1, &m->texture_ID);
         glBindTexture(GL_TEXTURE_2D, m->texture_ID);
 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        int width, height, nrChannels;
-        unsigned char* data = stbi_load(texture_path.c_str(), &width, &height, &nrChannels, 0);
-        if (data) {
-            GLenum format = (nrChannels == 4) ? GL_RGBA : GL_RGB;
-            glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
-            glGenerateMipmap(GL_TEXTURE_2D);
-        } else {
-            std::cout << "texture error : " << std::endl;
-            std::cout << "failed to load texutre at " << texture_path << "\nterminating engine" << std::endl;
-            std::exit(EXIT_FAILURE);
-        }
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, missing_texture ? GL_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, missing_texture ? GL_NEAREST : GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        glGenerateMipmap(GL_TEXTURE_2D);
         stbi_image_free(data);
         glBindVertexArray(0);
 
-        // 4. finish up
+        // finish up
         m->path = obj_path;
+        m->texture_path = texture_path;
         model* raw = m.get();            // grab the address before moving
         all_models.push_back(std::move(m));
         return raw;
     }
 
     // render func ----------
-    static bool is_running = true;
     bool is_render_running() {
         return is_running;
     }
@@ -291,15 +376,21 @@ namespace astra {
 
     std::cout << "Engine Render Started" << std::endl;
         // render loop 
-        while(sdl_window != nullptr) { 
+        while (is_running) { 
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
                 if (event.type == SDL_EVENT_QUIT) {
-                    sdl_window = nullptr;
+                    is_running = false;
                 }
                 if (event.type == SDL_EVENT_WINDOW_RESIZED) {
                 int width, height;
                 SDL_GetWindowSize(sdl_window, &width, &height);
+                // for if the user minimizes, i sadly cant test this as i use niri -- TODO: get someone to test this
+                if (width > 0 && height > 0) {
+                    glViewport(0, 0, width, height);
+                    projection = glm::perspective(glm::radians(45.0f),
+                    static_cast<float>(width) / static_cast<float>(height), 0.1f, 100.0f);
+                }
                 glViewport(0, 0, width, height);
                 // recalculate projection if aspect ratio changed
                 projection = glm::perspective(glm::radians(45.0f), (float)width / (float)height, 0.1f, 100.0f);
@@ -356,10 +447,35 @@ namespace astra {
             SDL_GL_SwapWindow(sdl_window);
         }
         std::cout << "Engine Render Stopped" << std::endl;
-        SDL_GL_DestroyContext(gl_context);
-        SDL_DestroyWindow(sdl_window);
-        SDL_Quit();
         is_running = false;
-        std::cout << "Engine Terminate" << std::endl;
     }
+
+    // this for OpenGL
+    static void destroy_opengl_gpu_resources() {
+    if (!gl_context) return;
+    SDL_GL_MakeCurrent(sdl_window, gl_context);
+    std::cout << "OpenGL Cleanup" << std::endl;
+        for (const auto& loaded : all_models) {
+            glDeleteVertexArrays(1, &loaded->VAO);
+            glDeleteBuffers(1, &loaded->VBO);
+            glDeleteBuffers(1, &loaded->EBO);
+            glDeleteBuffers(1, &loaded->instance_VBO);
+            glDeleteTextures(1, &loaded->texture_ID);
+        }
+    delete shaderProgram;
+    shaderProgram = nullptr;
+    SDL_GL_DestroyContext(gl_context);
+    gl_context = nullptr;
+}
+void cleanup() {
+    destroy_opengl_gpu_resources(); // must happen before the window dies, in other words dont move it
+    std::cout << "Engine Cleanup" << std::endl;
+    all_models.clear();
+    std::vector<std::string>().swap(names);
+    for (pool_base* each_pool : all_pools) each_pool->reset();
+    if (sdl_window) SDL_DestroyWindow(sdl_window);
+    sdl_window = nullptr;
+    std::cout << "Engine Terminated" << std::endl;
+    SDL_Quit();
+}
 }

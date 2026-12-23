@@ -27,8 +27,9 @@ int main() {
 
     astra::release_context();
 
-    std::thread render_thread([] { astra::render(false); });
     std::thread spin_thread(spin_left_and_right);
-    render_thread.join();
-    spin_thread.join();
+    astra::render(false);
+    spin_thread.join();;
+    astra::cleanup();
+    return 0;
 }
