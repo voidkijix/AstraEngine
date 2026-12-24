@@ -5,7 +5,7 @@ it under the terms of the GNU General Public License as published by
 the Free Software Foundation, version 3 of the License.
 
 > [!NOTE]
-> This engine will have a vulkan rewrite in due time  
+> This engine will have a vulkan option in due time  
 > A rust repositry will also exist in due time
   
 This engine is simple though limited as we speak, but hopefully in the near future at some point it should be pretty decent to be used for real projects 

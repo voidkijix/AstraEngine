@@ -6,11 +6,12 @@
 astra::entity add_model_entity(const std::string& name, astra::model* shared_model, float x_position) {
     astra::entity new_entity = astra::add_entity(name);
 
-    astra::transform start_transform;
-    start_transform.position = glm::vec3(x_position, -10.0f, -30.0f);
-    start_transform.rotation = glm::radians(glm::vec3(90.0f, 180.0f, 0.0f));
+    astra::transform entity_transform;
+    entity_transform.position = glm::vec3(x_position, -10.0f, -30.0f);
+    entity_transform.rotation = glm::radians(glm::vec3(90.0f, 180.0f, 0.0f));
+    //entity_transform.scale = glm::vec3(6.0f);
 
-    astra::add_component(new_entity, start_transform);
+    astra::add_component(new_entity, entity_transform);
     astra::add_component(new_entity, astra::mesh_ref{shared_model});
     return new_entity;
 }
@@ -32,7 +33,7 @@ int main() {
     astra::init();
     astra::make_context_current();
 
-    astra::model* le_model = astra::load_model("temp/model.obj", "temp/texture.jpg");
+    astra::model* le_model = astra::load_model("temp/fumo/model.obj", "temp/fumo/texture.jpg");
 
     add_model_entity("left",   le_model, -15.0f);
     add_model_entity("center", le_model,   0.0f);

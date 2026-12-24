@@ -112,7 +112,7 @@ namespace astra {
 
     model* load_model(const std::string& obj_path, const std::string& texture_path);
     // initilization related shenanigans
-    bool init();
+    bool init(const init_settings& settings = {});
     // render related
     bool is_render_running(); // a boolean for when the render is running its kinda obv
     void render(bool debug);  // the render func, the bool is for wireframes
