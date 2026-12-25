@@ -1,7 +1,5 @@
-// example script that is big
+// example script that is big but clean
 #include <astralib/astra.h>
-#include <chrono>
-#include <thread>
 
 astra::entity add_model_entity(const std::string& name, astra::model* shared_model, float x_position) {
     astra::entity new_entity = astra::add_entity(name);
@@ -16,22 +14,9 @@ astra::entity add_model_entity(const std::string& name, astra::model* shared_mod
     return new_entity;
 }
 
-void spin_left_and_right() {
-    astra::entity left_entity  = astra::find_entity("left");
-    astra::entity right_entity = astra::find_entity("right");
-
-    const glm::vec3 degrees_per_tick = glm::radians(glm::vec3(0.0f, 0.0f, 1.0f));
-
-    while (astra::is_render_running()) {
-        astra::get<astra::transform>(left_entity).rotation  += degrees_per_tick;
-        astra::get<astra::transform>(right_entity).rotation -= degrees_per_tick;
-        std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    }
-}
-
 int main() {
     astra::init();
-    astra::make_context_current();
+    astra::render_config.wireframe = true;
 
     astra::model* le_model = astra::load_model("temp/fumo/model.obj", "temp/fumo/texture.jpg");
 
@@ -39,11 +24,20 @@ int main() {
     add_model_entity("center", le_model,   0.0f);
     add_model_entity("right",  le_model,  15.0f);
 
-    astra::release_context();
+    astra::entity left_entity  = astra::find_entity("left");
+    astra::entity right_entity = astra::find_entity("right");
 
-    std::thread spin_thread(spin_left_and_right);
-    astra::render(false);
-    spin_thread.join();
+    const glm::vec3 degrees_per_second = glm::radians(glm::vec3(0.0f, 0.0f, 60.0f));
+
+    astra::render_queue queue;  // reused every frame
+
+    while (astra::is_render_running()) {
+        astra::poll_events();
+        astra::get<astra::transform>(left_entity).rotation  += degrees_per_second * astra::delta_time;
+        astra::get<astra::transform>(right_entity).rotation -= degrees_per_second * astra::delta_time;
+        astra::build_frame(queue);
+        astra::render_frame(queue);
+    }
     astra::cleanup();
     return 0;
 }

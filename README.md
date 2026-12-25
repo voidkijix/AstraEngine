@@ -22,24 +22,27 @@ basic example of possible things using astra and navis
 ```cpp
 #include <astralib/astra.h>
 #include <astralib/navis.h>
-#include <thread>
 
 int main() {
     astra::init();                          // initialize the engine
-    astra::make_context_current();          // claim OpenGL context
 
-    astra::model* le_model = astra::load_model("temp/model.obj", "temp/texture.jpg"); // add a model
+    astra::model* le_model = astra::load_model("model.obj", "texture.jpg"); // add a model and texture
     navis::spawn(                           // add the instance using the model
         "entity",                           // name of the instance
         le_model,                           // the model that was added as seen above
         glm::vec3(0.0f, 0.0f, -30.0f));     // the position of the instance
 
     navis::get_entity("entity").position.x += 1.0f;  // move it one unit to the right
+    const float step = glm::radians(1.0f);
 
-    astra::release_context();               // release context
+    astra::render_queue queue;
 
-    // render, false for no wireframes
-    astra::render(false);
+    while (astra::is_render_running()) {
+        astra::poll_events(); // polling
+        navis::get_entity("entity").rotation.z  += 1.0f * astra::delta_time;
+        astra::build_frame(queue); // building
+        astra::render_frame(queue); // rendering
+    }
     astra::cleanup();
     return 0;
 }

@@ -30,6 +30,18 @@ namespace astra {
         std::cout << "no entity named" << name << std::endl;
         std::abort();
     }
+
+    // render options, lets hope i remember to add more
+    struct render_settings {
+        bool wireframe = false;
+        bool vsync      = true;
+        bool borderless = false;
+        int window_width  = 1920;
+        int window_height = 1080;
+    };
+    inline render_settings render_config;
+    // deltatime
+    inline float delta_time = 0.0f; // seconds since the last frame, set by poll_events
     // components ---
     // i keep forgetting order metters so remember, pos-rot-scale-matrix
     struct transform {
@@ -54,6 +66,15 @@ namespace astra {
         model* shared = nullptr;
     };
     
+    // the object needed to be drawn this frame
+    struct draw_command {
+        const model* shared = nullptr; // the model and texture
+        glm::mat4 matrix{1.0f};        // where it is as of build_frame
+    };
+    // everything meant to be draw this frame, its reused so the memory is reused aswell
+    struct render_queue {
+        std::vector<draw_command> commands;
+    };
     // the real confusing stuff
     struct pool_base;
     inline std::vector<pool_base*> all_pools; // every pool that exists
@@ -115,12 +136,13 @@ namespace astra {
     bool init(const init_settings& settings = {});
     // render related
     bool is_render_running(); // a boolean for when the render is running its kinda obv
-    void render(bool debug);  // the render func, the bool is for wireframes
+    // queue related
+    void poll_events();  // handles window events in the main thread
+    void build_frame(render_queue& queue);  // clears the queue then fills it from the ECS
+    void render_frame(const render_queue& queue); // renders, i know..astonishing, it just draws the queue
     // window/context related
     void make_context_current();  // helper function to handle contexts/windows will be useless after adding queues
     void release_context();  // helper function to handle contexts/windows will be useless after adding queues
     // cleanup related
     void cleanup();
-    // not done
-    bool should_close();
 }

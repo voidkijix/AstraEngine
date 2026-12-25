@@ -37,8 +37,7 @@ namespace astra {
 
     }
     // public render that forwards to the backend (which hopefully is still clean)
-    void render(bool debug) { if (active_renderer) active_renderer->render(debug); }
-
+    void render_frame(const render_queue& queue) { if (active_renderer) active_renderer->render_frame(queue); }
     bool is_render_running() {
         return is_running;
     }

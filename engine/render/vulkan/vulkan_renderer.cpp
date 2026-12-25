@@ -16,10 +16,11 @@ namespace astra {
     // ofc if you add comments that are actually helpfull unlike mine that too would be great, iam relativly new to big projects
     // if not for stackoverflow, youtube tutorials, opengl docs i probably wouldnt have made it this far
     // this gives me hope that at some point in the future, vibecoding wont be a standard
+    // ofcourse if you want to write the vulkan renderer yourself your welcome to, but dont expect a garunteed merge as i want to implement my own optimizations
+    // bogos binted
     void vulkan_renderer::upload_model(model& target,
         const std::vector<Vertex>& vertices, const std::vector<unsigned int>& indices,
         const unsigned char* pixels, int width, int height, bool missing_texture) {}
-    
-    void vulkan_renderer::render(bool) {} // never reached
+    void vulkan_renderer::render_frame(const render_queue&) {} // stub, nothing to draw yet
     void vulkan_renderer::destroy() {}    // nothing to free, everything is free, FREEEEE
 }

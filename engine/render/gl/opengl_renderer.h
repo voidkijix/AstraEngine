@@ -9,7 +9,7 @@ namespace astra {
                           const std::vector<unsigned int>& indices,
                           const unsigned char* pixels, int width, int height,
                           bool missing_texture) override;
-        void render(bool debug) override;
+        void render_frame(const render_queue& queue) override;
         void destroy() override;
     };
 }
