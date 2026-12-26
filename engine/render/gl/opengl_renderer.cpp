@@ -25,7 +25,7 @@ static glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1920.0f / 10
 
 namespace astra {
 
-    bool opengl_renderer::init(const init_settings&) { 
+    bool opengl_renderer::init(const init_settings&) {
             // set SDL openGL attributes before window creation not after, found that out a bit too late
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
@@ -33,9 +33,9 @@ namespace astra {
             SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
             SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
             // create window with OpenGL flags
-            sdl_window = SDL_CreateWindow(  // TODO: Prob make this customizable
+            sdl_window = SDL_CreateWindow(
                 "AstraEngine",
-                1920, 1080,
+                render_config.window_width, render_config.window_height,
                 SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
             );
             if (!sdl_window) {
@@ -43,12 +43,7 @@ namespace astra {
                 return false;
             }
             // center window
-            SDL_DisplayID display = SDL_GetPrimaryDisplay();
-            SDL_Rect bounds;
-            SDL_GetDisplayBounds(display, &bounds);
-            int x = (bounds.w - 1920) / 2;  // TODO: shouldnt be hardcoded
-            int y = (bounds.h - 1080) / 2;  
-            SDL_SetWindowPosition(sdl_window, x, y);
+            SDL_SetWindowPosition(sdl_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);  // TODO: old vars stay after cleanup, prob should be cleaned
             gl_context = SDL_GL_CreateContext(sdl_window);
             // used to be debug, but now its actually a feature
             if (!gl_context) {
@@ -149,6 +144,31 @@ namespace astra {
             glViewport(0, 0, width, height);
             // recalculate projection if aspect ratio changed
             projection = glm::perspective(glm::radians(45.0f), static_cast<float>(width) / static_cast<float>(height), 0.1f, 100.0f);
+        }
+        // wireframe
+        if (render_config.wireframe) {glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);}
+        else { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); }
+        // vsync
+        static int applied_vsync = -1;
+        if (int(render_config.vsync) != applied_vsync) { 
+            SDL_GL_SetSwapInterval(int(render_config.vsync));
+            applied_vsync = render_config.vsync;
+        }
+        // borders
+        static int applied_borderless = -1;
+        if (render_config.borderless != applied_borderless) { 
+            SDL_SetWindowBordered(sdl_window, !render_config.borderless);
+            applied_borderless = render_config.borderless;
+        }
+        static int applied_width = -1;
+        static int applied_height = -1;
+        const int wanted_width = render_config.window_width;
+        const int wanted_height = render_config.window_height;
+
+        if (wanted_width > 0 && wanted_height > 0 && (wanted_width != applied_width || wanted_height != applied_height)) { // should ignore odd sizes
+            SDL_SetWindowSize(sdl_window, wanted_width, wanted_height);
+            applied_width = wanted_width;
+            applied_height = wanted_height;
         }
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
