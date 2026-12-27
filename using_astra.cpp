@@ -14,9 +14,19 @@ astra::entity add_model_entity(const std::string& name, astra::model* shared_mod
     return new_entity;
 }
 
+
 int main() {
     astra::init();
-    astra::render_config.wireframe = true;
+    //astra::render_config.wireframe = true;
+
+    // camera and light
+    const astra::entity eye = astra::add_entity("camera");
+    astra::add_component(eye, astra::transform{glm::vec3(0.0f,0.0f,10.0f)});
+    astra::add_component(eye, astra::camera{});
+    const astra::entity lamp = astra::add_entity("light");
+    astra::add_component(lamp, astra::transform{glm::vec3(0.0f, 0.0f, 10.0f)});
+    astra::add_component(lamp, astra::light{});
+
 
     astra::model* le_model = astra::load_model("temp/fumo/model.obj", "temp/fumo/texture.jpg");
 
@@ -26,8 +36,10 @@ int main() {
 
     astra::entity left_entity  = astra::find_entity("left");
     astra::entity right_entity = astra::find_entity("right");
+    astra::entity light_entity = astra::find_entity("light");
 
     const glm::vec3 degrees_per_second = glm::radians(glm::vec3(0.0f, 0.0f, 60.0f));
+    const glm::vec3 light_velocity = glm::vec3{1.0f, 0.0f, 0.0f}; 
 
     astra::render_queue queue;  // reused every frame
 
@@ -35,6 +47,7 @@ int main() {
         astra::poll_events();
         astra::get<astra::transform>(left_entity).rotation  += degrees_per_second * astra::delta_time;
         astra::get<astra::transform>(right_entity).rotation -= degrees_per_second * astra::delta_time;
+        astra::get<astra::transform>(light_entity).position += light_velocity * astra::delta_time;
         astra::build_frame(queue);
         astra::render_frame(queue);
     }

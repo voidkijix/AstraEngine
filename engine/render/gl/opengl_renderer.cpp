@@ -18,11 +18,6 @@
 #include <astralib/astra.h>
 #include <opengl_renderer.h>
 
-// camera and transformations -- TODO: camera should be a component
-static glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 10.0f);
-static glm::mat4 view = glm::mat4(1.0f);
-static glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1920.0f / 1080.0f, 0.1f, 100.0f);
-
 namespace astra {
 
     bool opengl_renderer::init(const init_settings&) {
@@ -137,13 +132,11 @@ namespace astra {
     }
 
     void opengl_renderer::render_frame(const render_queue& queue) {
-        int width, height;
+        int width = 0, height = 0;
         SDL_GetWindowSizeInPixels(sdl_window, &width, &height);
         // for if the user minimizes, i sadly cant test this as i use niri -- TODO: get someone to test this
         if (width > 0 && height > 0) {
             glViewport(0, 0, width, height);
-            // recalculate projection if aspect ratio changed
-            projection = glm::perspective(glm::radians(45.0f), static_cast<float>(width) / static_cast<float>(height), 0.1f, 100.0f);
         }
         // wireframe
         if (render_config.wireframe) {glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);}
@@ -172,16 +165,30 @@ namespace astra {
         }
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        view = glm::lookAt(cameraPos,glm::vec3(0.0f, 0.0f, 0.0f),glm::vec3(0.0f, 1.0f, 0.0f));
+        // if nothing to look through or its minimized the screen is shown as clear (hopefully)
+        if (!queue.active_camera || width <= 0 || height <= 0) {
+            SDL_GL_SwapWindow(sdl_window);
+            return;
+        }
+        const frame_camera& eye = *queue.active_camera;
+        const glm::mat4 projection = glm::perspective(eye.lens.fov,
+            static_cast<float>(width) / static_cast<float>(height),
+            eye.lens.near_plane, eye.lens.far_plane);
+
+        // black unless there is a light
+        glm::vec3 light_position{0.0f};
+        glm::vec3 light_color{0.0f};
+        if (queue.active_light) {
+            light_position = queue.active_light->position;
+            light_color = queue.active_light->color;
+        }
         // sending the matrices to shader program's input slots, please save me
         glUseProgram(shaderProgram->ID);
-        glUniform3f(glGetUniformLocation(shaderProgram->ID, "lightPos"), 0.0f, 5.0f, 5.0f);
-        glUniform3f(glGetUniformLocation(shaderProgram->ID, "viewPos"), cameraPos.x, cameraPos.y, cameraPos.z);
-        glUniform3f(glGetUniformLocation(shaderProgram->ID, "lightColor"), 1.0f, 1.0f, 1.0f);
-        glUniform3f(glGetUniformLocation(shaderProgram->ID, "objectColor"), 1.0f, 0.5f, 0.31f);
-
-        glUniformMatrix4fv(glGetUniformLocation(shaderProgram->ID, "view"), 1, GL_FALSE, glm::value_ptr(view)); 
-        glUniformMatrix4fv(glGetUniformLocation(shaderProgram->ID, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+        shaderProgram->setVec3("lightPos", light_position);
+        shaderProgram->setVec3("viewPos", eye.position);
+        shaderProgram->setVec3("lightColor", light_color);
+        shaderProgram->setMat4("view", eye.view);
+        shaderProgram->setMat4("projection", projection);
         
         std::vector<glm::mat4> matrices;
         std::size_t start = 0;

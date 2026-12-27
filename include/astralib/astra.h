@@ -65,7 +65,28 @@ namespace astra {
     struct mesh_ref {
         model* shared = nullptr;
     };
-    
+
+    // depends on transform
+    struct camera {
+        float fov = glm::radians(45.0f);  // vertical and radians
+        float near_plane = 0.1f;
+        float far_plane = 100.0f;
+    };
+    struct light {
+        glm::vec3 color{1.0f};
+    };
+
+    // what the renderer gets for the frame
+    struct frame_camera {
+        glm::mat4 view{1.0f};
+        glm::vec3 position{0.0f};
+        camera lens;                      // fov, near, far (needs to be in this order, dont be a doofus)
+    };
+    struct frame_light {
+        glm::vec3 position{0.0f};
+        glm::vec3 color{1.0f};
+    };
+
     // the object needed to be drawn this frame
     struct draw_command {
         const model* shared = nullptr; // the model and texture
@@ -74,6 +95,8 @@ namespace astra {
     // everything meant to be draw this frame, its reused so the memory is reused aswell
     struct render_queue {
         std::vector<draw_command> commands;
+        std::optional<frame_camera> active_camera;  // empty means draw nothing
+        std::optional<frame_light> active_light;    // empty means the amalgam of darkness
     };
     // the real confusing stuff
     struct pool_base;
