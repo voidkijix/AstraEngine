@@ -55,7 +55,6 @@ int main() {
 you can check using_astra.cpp for how a more direct aproach with api using astra.h only and skipping navis.h, more complex projects could use this alongside navis for things navis cannot do, though using purley astra.h is fully possible  
 in other words navis.h is optional as astra.h is the main api  
   
-i will eventually implement queue instead of threading  
 you could read astra.h and navis.h in astralib within the include for a bit more info  
   
 hopefully within due time more features should exist  

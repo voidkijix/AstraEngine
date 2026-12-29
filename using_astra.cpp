@@ -6,7 +6,7 @@ astra::entity add_model_entity(const std::string& name, astra::model* shared_mod
     astra::entity new_entity = astra::add_entity(name);
 
     astra::transform entity_transform;
-    entity_transform.position = glm::vec3(x_position, -10.0f, -30.0f);
+    entity_transform.position = glm::vec3(x_position, -10.0f, -40.0f);
     entity_transform.rotation = glm::radians(glm::vec3(90.0f, 180.0f, 0.0f));
     //entity_transform.scale = glm::vec3(6.0f);
 
@@ -19,15 +19,23 @@ astra::entity add_model_entity(const std::string& name, astra::model* shared_mod
 int main() {
     if (!astra::init()) return 1;
     //astra::render_config.wireframe = true;
-
+    
+    // just a single floor
+    astra::model* floor_model = astra::load_model("no_floor.obj", "no_floor.png");
+        const astra::entity ground = astra::add_entity("floor");
+        astra::add_component(ground, astra::transform{
+            glm::vec3(0.0f, -9.6f, -30.0f),
+            glm::vec3(0.0f),
+            glm::vec3(80.0f, 1.0f, 80.0f)});
+        astra::add_component(ground, astra::mesh_ref{floor_model});
     // declare the entity and add components if you wish
     const astra::entity eye = astra::add_entity("camera");
     astra::add_component(eye, astra::transform{glm::vec3(0.0f,0.0f,10.0f)});
     astra::add_component(eye, astra::camera{});
-    const astra::entity MYEYES = astra::add_entity("sun");
-    astra::add_component(MYEYES, astra::transform{glm::vec3(0.0f,0.0f,10.0f)});
-    astra::add_component(MYEYES, astra::directional_light{});
-
+    const astra::entity sunlight = astra::add_entity("sun");
+    astra::add_component(sunlight, astra::transform{glm::vec3(0.0f), glm::radians(glm::vec3(-45.0f, 30.0f, 0.0f))});
+    astra::add_component(sunlight, astra::directional_light{});
+    
     // another option for light
     //const astra::entity lamp = astra::add_entity("light");
     //astra::add_component(lamp, astra::transform{glm::vec3(0.0f, 0.0f, 10.0f)});
@@ -56,7 +64,7 @@ int main() {
         astra::poll_events();
         astra::get<astra::transform>(left_entity).rotation  += degrees_per_second * astra::delta_time;
         astra::get<astra::transform>(right_entity).rotation -= degrees_per_second * astra::delta_time;
-        astra::get<astra::transform>(MYEYES).rotation += sun_spin * astra::delta_time;
+        //astra::get<astra::transform>(sunlight).rotation += sun_spin * astra::delta_time;
         astra::build_frame(queue);
         astra::render_frame(queue);
     }

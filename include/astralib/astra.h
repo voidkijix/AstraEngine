@@ -38,6 +38,9 @@ namespace astra {
         bool borderless = false;
         int window_width  = 1920;
         int window_height = 1080;
+        bool shadows = true;
+        int shadow_resolution = 2048;  // shadow map width and height, higher = sharper
+        float shadow_area = 100.0f;
     };
     inline render_settings render_config;
     // deltatime
@@ -74,9 +77,11 @@ namespace astra {
     };
     struct point_light {  // a ball of light
         glm::vec3 color{1.0f};
+        // shadows are to be added here
     };    
     struct directional_light { // name is obv
         glm::vec3 color{1.0f};
+        bool casts_shadows = true;
     };
 
     // what the renderer gets for the frame
@@ -88,10 +93,12 @@ namespace astra {
     struct frame_point_light {
         glm::vec3 position{0.0f};
         glm::vec3 color{1.0f};
+        // the shadows call, but today i shat answer (prob next commit)
     };
     struct frame_directional_light {
         glm::vec3 direction{0.0f, 0.0f, -1.0f};  // the direction the light travels
         glm::vec3 color{1.0f};
+        bool casts_shadows = true;
     };
 
     // the object needed to be drawn this frame
@@ -101,6 +108,7 @@ namespace astra {
     };
     inline constexpr std::size_t max_point_lights = 16;
     inline constexpr std::size_t max_directional_lights = 16;
+    inline constexpr std::size_t max_shadow_lights = 4;
     // everything meant to be draw this frame, its reused so the memory is reused aswell
     struct render_queue {
         std::vector<draw_command> commands;
