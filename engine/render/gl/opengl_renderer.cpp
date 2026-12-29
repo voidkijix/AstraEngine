@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 #include <shader/shader.h>
 #include <atomic>
+#include <string>
 #include <memory>
 #include <vector>
 #include <tuple>
@@ -175,21 +176,28 @@ namespace astra {
             static_cast<float>(width) / static_cast<float>(height),
             eye.lens.near_plane, eye.lens.far_plane);
 
-        // black unless there is a light
-        glm::vec3 light_position{0.0f};
-        glm::vec3 light_color{0.0f};
-        if (queue.active_light) {
-            light_position = queue.active_light->position;
-            light_color = queue.active_light->color;
-        }
-        // sending the matrices to shader program's input slots, please save me
         glUseProgram(shaderProgram->ID);
-        shaderProgram->setVec3("lightPos", light_position);
         shaderProgram->setVec3("viewPos", eye.position);
-        shaderProgram->setVec3("lightColor", light_color);
         shaderProgram->setMat4("view", eye.view);
         shaderProgram->setMat4("projection", projection);
-        
+
+        // black unless there is a light
+        // pain and suffering
+        // never go past the shader array size
+        const std::size_t point_count = std::min(queue.point_lights.size(), max_point_lights);
+        glUniform1i(glGetUniformLocation(shaderProgram->ID, "pointLightCount"), static_cast<int>(point_count));
+        for (std::size_t i = 0; i < point_count; i++) {
+            const std::string slot = "[" + std::to_string(i) + "]";  // what on..
+            shaderProgram->setVec3("pointLightPos" + slot, queue.point_lights[i].position);
+            shaderProgram->setVec3("pointLightColor" + slot, queue.point_lights[i].color);
+        }
+        const std::size_t directional_count = std::min(queue.directional_lights.size(), max_directional_lights);
+        glUniform1i(glGetUniformLocation(shaderProgram->ID, "directionalLightCount"), static_cast<int>(directional_count));
+        for (std::size_t i = 0; i < directional_count; i++) {
+            const std::string slot = "[" + std::to_string(i) + "]";
+            shaderProgram->setVec3("directionalLightDir" + slot, queue.directional_lights[i].direction);
+            shaderProgram->setVec3("directionalLightColor" + slot, queue.directional_lights[i].color);
+        }
         std::vector<glm::mat4> matrices;
         std::size_t start = 0;
 

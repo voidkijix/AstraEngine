@@ -72,7 +72,10 @@ namespace astra {
         float near_plane = 0.1f;
         float far_plane = 100.0f;
     };
-    struct light {
+    struct point_light {  // a ball of light
+        glm::vec3 color{1.0f};
+    };    
+    struct directional_light { // name is obv
         glm::vec3 color{1.0f};
     };
 
@@ -82,8 +85,12 @@ namespace astra {
         glm::vec3 position{0.0f};
         camera lens;                      // fov, near, far (needs to be in this order, dont be a doofus)
     };
-    struct frame_light {
+    struct frame_point_light {
         glm::vec3 position{0.0f};
+        glm::vec3 color{1.0f};
+    };
+    struct frame_directional_light {
+        glm::vec3 direction{0.0f, 0.0f, -1.0f};  // the direction the light travels
         glm::vec3 color{1.0f};
     };
 
@@ -92,11 +99,14 @@ namespace astra {
         const model* shared = nullptr; // the model and texture
         glm::mat4 matrix{1.0f};        // where it is as of build_frame
     };
+    inline constexpr std::size_t max_point_lights = 16;
+    inline constexpr std::size_t max_directional_lights = 16;
     // everything meant to be draw this frame, its reused so the memory is reused aswell
     struct render_queue {
         std::vector<draw_command> commands;
         std::optional<frame_camera> active_camera;  // empty means draw nothing
-        std::optional<frame_light> active_light;    // empty means the amalgam of darkness
+        std::vector<frame_point_light> point_lights;    // empty means the amalgam of darkness
+        std::vector<frame_directional_light> directional_lights;    // empty means BURY THE LIGHT DEEP WITHIIIIN
     };
     // the real confusing stuff
     struct pool_base;
