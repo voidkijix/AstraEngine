@@ -32,14 +32,14 @@ int main() {
     const astra::entity eye = astra::add_entity("camera");
     astra::add_component(eye, astra::transform{glm::vec3(0.0f,0.0f,10.0f)});
     astra::add_component(eye, astra::camera{});
-    const astra::entity sunlight = astra::add_entity("sun");
-    astra::add_component(sunlight, astra::transform{glm::vec3(0.0f), glm::radians(glm::vec3(-45.0f, 30.0f, 0.0f))});
-    astra::add_component(sunlight, astra::directional_light{});
     
+    //const astra::entity sunlight = astra::add_entity("sun");
+    //astra::add_component(sunlight, astra::transform{glm::vec3(0.0f), glm::radians(glm::vec3(-45.0f, 30.0f, 0.0f))});
+    //astra::add_component(sunlight, astra::directional_light{});
     // another option for light
-    //const astra::entity lamp = astra::add_entity("light");
-    //astra::add_component(lamp, astra::transform{glm::vec3(0.0f, 0.0f, 10.0f)});
-    //astra::add_component(lamp, astra::point_light{})
+    const astra::entity lamp = astra::add_entity("light");
+    astra::add_component(lamp, astra::transform{glm::vec3(7.0f, 25.0f, -20.0f)});
+    astra::add_component(lamp, astra::point_light{glm::vec3(1.0f)});
 
     // declare a model for entities that use them
     astra::model* le_model = astra::load_model("temp/fumo/model.obj", "temp/fumo/texture.jpg");
@@ -49,7 +49,7 @@ int main() {
     add_model_entity("center", le_model,   0.0f);
     add_model_entity("right",  le_model,  15.0f);
 
-    // what you declare to edit the entity later on you can also directly call them if you must
+    // what you declare to edit the entity later on
     astra::entity left_entity  = astra::find_entity("left");
     astra::entity right_entity = astra::find_entity("right");
 
@@ -58,7 +58,6 @@ int main() {
     const glm::vec3 sun_spin = glm::radians(glm::vec3(0.0f, 60.0f, 0.0f));
 
     astra::render_queue queue;  // reused every frame
-
     // the loop your logic will be mainly running here
     while (astra::is_render_running()) {
         astra::poll_events();

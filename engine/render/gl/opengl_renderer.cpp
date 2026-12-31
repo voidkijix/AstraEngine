@@ -59,7 +59,9 @@ namespace astra {
             glEnable(GL_DEPTH_TEST); 
             glEnable(GL_MULTISAMPLE); 
             shaderProgram = new Shader("include/shader/shader.vert", "include/shader/shader.frag"); 
-            shadow_shader = std::make_unique<Shader>("include/shader/shadow.vert", "include/shader/shadow.frag");
+            // loooong loooooong maaaaaaaaaaaaaan
+            directional_shadow_shader = std::make_unique<Shader>( "include/shader/directional_shadow.vert", "include/shader/directional_shadow.frag");
+            point_shadow_shader = std::make_unique<Shader>( "include/shader/point_shadow.vert", "include/shader/point_shadow.frag");
             return true;
         }
     // should get a reward for being the longest func ive ever seen
@@ -132,22 +134,22 @@ namespace astra {
     void release_context() {
         SDL_GL_MakeCurrent(nullptr, nullptr);
     }
-    void opengl_renderer::create_shadow_maps(int requested_size) {
+    void opengl_renderer::create_directional_shadow_maps(int requested_size) {
         // delete the old ones, ofc you cant delete that which doesnt exist
-        glDeleteTextures(1, &shadow_maps);
-        glDeleteFramebuffers(1, &shadow_fbo);
+        glDeleteTextures(1, &directional_shadow_maps);
+        glDeleteFramebuffers(1, &directional_shadow_fbo);
 
         // keep the size within what the gpu allows
         int max_size = 0;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
         const int size = std::clamp(requested_size, 256, max_size);
-        shadow_size = size;
+        directional_shadow_size = size;
 
         // a stack of depth images, one per shadow light
-        glGenTextures(1, &shadow_maps);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, shadow_maps);
+        glGenTextures(1, &directional_shadow_maps);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, directional_shadow_maps);
         glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, size, size,
-        static_cast<GLsizei>(max_shadow_lights), 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+        static_cast<GLsizei>(max_directional_shadow_lights), 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         // anything outside the map counts as lit
@@ -157,9 +159,9 @@ namespace astra {
         glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR, border);
 
         // a framebuffer so it can draw into a texture instead of the window
-        glGenFramebuffers(1, &shadow_fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, shadow_fbo);
-        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadow_maps, 0, 0);
+        glGenFramebuffers(1, &directional_shadow_fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, directional_shadow_fbo);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, directional_shadow_maps, 0, 0);
         glDrawBuffer(GL_NONE);  // depth only, lacking of color
         glReadBuffer(GL_NONE);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
@@ -167,7 +169,40 @@ namespace astra {
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);  // back to the window once more
     }
+    void opengl_renderer::create_point_shadow_maps(int requested_size) {
+        // follows the same steps as create_directional_shadow_maps with slight diffrences
+        glDeleteTextures(static_cast<GLsizei>(max_point_shadow_lights), point_shadow_maps.data());
+        glDeleteFramebuffers(1, &point_shadow_fbo);
 
+        int max_size = 0;
+        glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &max_size);
+        point_shadow_size = std::clamp(requested_size, 256, max_size);
+
+        glGenTextures(static_cast<GLsizei>(max_point_shadow_lights), point_shadow_maps.data());
+        for (const unsigned int cube : point_shadow_maps) {
+            glBindTexture(GL_TEXTURE_CUBE_MAP, cube);
+            for (unsigned int face = 0; face < 6; face++) {
+                glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_DEPTH_COMPONENT24,
+                    point_shadow_size, point_shadow_size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            }
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        }
+
+        glGenFramebuffers(1, &point_shadow_fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, point_shadow_fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+            GL_TEXTURE_CUBE_MAP_POSITIVE_X, point_shadow_maps[0], 0);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            std::cout << "warning: point shadow framebuffer is incomplete" << std::endl;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
     void opengl_renderer::draw_batches(const render_queue& queue, bool bind_textures) {
         std::vector<glm::mat4> matrices;
         std::size_t start = 0;
@@ -198,44 +233,44 @@ namespace astra {
             glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(current->index_count), GL_UNSIGNED_INT, 0, static_cast<GLsizei>(matrices.size()));
         }
     }
-    void opengl_renderer::draw_shadow_maps(const render_queue& queue) {
-        shadow_layers.fill(-1);
+    void opengl_renderer::draw_directional_shadow_maps(const render_queue& queue) {
+        directional_shadow_layers.fill(-1);
         if (!render_config.shadows || !queue.active_camera) return;
 
         // a box in front of the camera
-        const float area = std::max(render_config.shadow_area, 1.0f);
+        const float area = std::max(render_config.directional_shadow_area, 1.0f);
         const float half = area * 0.5f;
         const glm::vec3 forward = -glm::vec3(glm::inverse(queue.active_camera->view)[2]);
         const glm::vec3 center = queue.active_camera->position + forward * half;
 
-        glUseProgram(shadow_shader->ID);
-        glBindFramebuffer(GL_FRAMEBUFFER, shadow_fbo);
-        glViewport(0, 0, shadow_size, shadow_size);
+        glUseProgram(directional_shadow_shader->ID);
+        glBindFramebuffer(GL_FRAMEBUFFER, directional_shadow_fbo);
+        glViewport(0, 0, directional_shadow_size, directional_shadow_size);
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);  // no wireframe shadows
         glEnable(GL_POLYGON_OFFSET_FILL);           // stops surfaces shadowing themselves
         glPolygonOffset(2.0f, 4.0f);
 
         std::size_t layer = 0;
         const std::size_t count = std::min(queue.directional_lights.size(), max_directional_lights);
-        for (std::size_t i = 0; i < count && layer < max_shadow_lights; i++) {
+        for (std::size_t i = 0; i < count && layer < max_directional_shadow_lights; i++) {
             const frame_directional_light& sun = queue.directional_lights[i];
             if (!sun.casts_shadows) continue;
 
             // lookAt breaks if the "up" lines up with the light, ironic
             const glm::vec3 up = std::abs(sun.direction.y) > 0.99f
                 ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
-            light_matrices[layer] =
+            directional_light_matrices[layer] =
                 glm::ortho(-half, half, -half, half, 0.0f, area * 2.0f)
                 * glm::lookAt(center - sun.direction * area, center, up);
 
             // opengl eventually turns into, copy paste your own code, change variables, done
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-                shadow_maps, 0, static_cast<GLint>(layer));
+                directional_shadow_maps, 0, static_cast<GLint>(layer));
             glClear(GL_DEPTH_BUFFER_BIT);  // wipe last frame's depth
-            shadow_shader->setMat4("lightSpace", light_matrices[layer]);
+            directional_shadow_shader->setMat4("directionalLightSpace", directional_light_matrices[layer]);
             draw_batches(queue, false);
 
-            shadow_layers[i] = static_cast<int>(layer);
+            directional_shadow_layers[i] = static_cast<int>(layer);
             layer++;
         }
 
@@ -244,7 +279,48 @@ namespace astra {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         if (render_config.wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
     }
+    void opengl_renderer::draw_point_shadow_maps(const render_queue& queue) {
+        point_shadow_layers.fill(-1);
+        if (!render_config.shadows || !queue.active_camera) return;
 
+        // where each cube face looks and which way is up for it (+X -X +Y -Y +Z -Z)
+        static const glm::vec3 directions[6] = {
+            {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        static const glm::vec3 ups[6] = {
+            {0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
+
+        glUseProgram(point_shadow_shader->ID);
+        glBindFramebuffer(GL_FRAMEBUFFER, point_shadow_fbo);
+        glViewport(0, 0, point_shadow_size, point_shadow_size);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+        std::size_t cube = 0;
+        const std::size_t count = std::min(queue.point_lights.size(), max_point_lights);
+        for (std::size_t i = 0; i < count && cube < max_point_shadow_lights; i++) {
+            const frame_point_light& bulb = queue.point_lights[i];
+            if (!bulb.casts_shadows || bulb.shadow_range <= 0.1f) continue;
+
+            // 90 degrees and square thus six faces cover every direction
+            const glm::mat4 face_projection =
+                glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, bulb.shadow_range);
+            point_shadow_shader->setVec3("lightPosition", bulb.position);
+            glUniform1f(glGetUniformLocation(point_shadow_shader->ID, "shadowRange"), bulb.shadow_range);
+
+            for (unsigned int face = 0; face < 6; face++) {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                    GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, point_shadow_maps[cube], 0);
+                glClear(GL_DEPTH_BUFFER_BIT);
+                point_shadow_shader->setMat4("faceMatrix", face_projection
+                    * glm::lookAt(bulb.position, bulb.position + directions[face], ups[face]));
+                draw_batches(queue, false);
+            }
+            point_shadow_layers[i] = static_cast<int>(cube);
+            cube++;
+        }
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (render_config.wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    }
     void opengl_renderer::render_frame(const render_queue& queue) {
         int width = 0, height = 0;
         SDL_GetWindowSizeInPixels(sdl_window, &width, &height);
@@ -262,9 +338,13 @@ namespace astra {
             applied_vsync = render_config.vsync;
         }
         // shadows, it builds on first use and only rebuilds if the setting changes, optimization peam
-        if (render_config.shadows && render_config.shadow_resolution != shadow_resolution_applied) {
-            create_shadow_maps(render_config.shadow_resolution);
-            shadow_resolution_applied = render_config.shadow_resolution;
+        if (render_config.shadows && render_config.directional_shadow_resolution != directional_shadow_resolution_applied) {
+            create_directional_shadow_maps(render_config.directional_shadow_resolution);
+            directional_shadow_resolution_applied = render_config.directional_shadow_resolution;
+        }
+        if (render_config.shadows && render_config.point_shadow_resolution != point_shadow_resolution_applied) {
+            create_point_shadow_maps(render_config.point_shadow_resolution);
+            point_shadow_resolution_applied = render_config.point_shadow_resolution;
         }
         // borders
         static int applied_borderless = -1;
@@ -294,18 +374,28 @@ namespace astra {
             static_cast<float>(width) / static_cast<float>(height),
             eye.lens.near_plane, eye.lens.far_plane);
 
-        draw_shadow_maps(queue);
+        draw_directional_shadow_maps(queue);
+        draw_point_shadow_maps(queue); 
         glViewport(0, 0, width, height);
         glUseProgram(shaderProgram->ID);
         shaderProgram->setVec3("viewPos", eye.position);
         shaderProgram->setMat4("view", eye.view);
         shaderProgram->setMat4("projection", projection);
         // shadow maps go on texture unit 1 and the model texture stays on 0
+        // this got big quick
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, shadow_maps);
-        glUniform1i(glGetUniformLocation(shaderProgram->ID, "shadowMaps"), 1);
-        for (std::size_t i = 0; i < max_shadow_lights; i++) {
-            shaderProgram->setMat4("lightSpace[" + std::to_string(i) + "]", light_matrices[i]);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, directional_shadow_maps);
+        glUniform1i(glGetUniformLocation(shaderProgram->ID, "directionalShadowMaps"), 1);
+        for (std::size_t i = 0; i < max_directional_shadow_lights; i++) {
+            shaderProgram->setMat4("directionalLightSpace[" + std::to_string(i) + "]",
+                directional_light_matrices[i]);
+        }
+        for (std::size_t i = 0; i < max_point_shadow_lights; i++) {
+            const int unit = 2 + static_cast<int>(i);
+            glActiveTexture(GL_TEXTURE0 + unit);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, point_shadow_maps[i]);
+            const std::string name = "pointShadowMaps[" + std::to_string(i) + "]";
+            glUniform1i(glGetUniformLocation(shaderProgram->ID, name.c_str()), unit);
         }
 
         // black unless there is a light
@@ -317,6 +407,9 @@ namespace astra {
             const std::string slot = "[" + std::to_string(i) + "]";  // what on..
             shaderProgram->setVec3("pointLightPos" + slot, queue.point_lights[i].position);
             shaderProgram->setVec3("pointLightColor" + slot, queue.point_lights[i].color);
+            // AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+            glUniform1i(glGetUniformLocation(shaderProgram->ID, ("pointShadowLayer" + slot).c_str()), point_shadow_layers[i]);
+            glUniform1f(glGetUniformLocation(shaderProgram->ID, ("pointShadowRange" + slot).c_str()), queue.point_lights[i].shadow_range);
         }
         const std::size_t directional_count = std::min(queue.directional_lights.size(), max_directional_lights);
         glUniform1i(glGetUniformLocation(shaderProgram->ID, "directionalLightCount"), static_cast<int>(directional_count));
@@ -324,7 +417,7 @@ namespace astra {
             const std::string slot = "[" + std::to_string(i) + "]";
             shaderProgram->setVec3("directionalLightDir" + slot, queue.directional_lights[i].direction);
             shaderProgram->setVec3("directionalLightColor" + slot, queue.directional_lights[i].color);
-            glUniform1i(glGetUniformLocation(shaderProgram->ID, ("directionalShadowLayer" + slot).c_str()), shadow_layers[i]);
+            glUniform1i(glGetUniformLocation(shaderProgram->ID, ("directionalShadowLayer" + slot).c_str()), directional_shadow_layers[i]);
         }
         draw_batches(queue, true);
         SDL_GL_SwapWindow(sdl_window);
@@ -342,16 +435,25 @@ namespace astra {
                 glDeleteBuffers(1, &loaded->instance_VBO);
                 glDeleteTextures(1, &loaded->texture_ID);
             }
-        glDeleteFramebuffers(1, &shadow_fbo);
-        glDeleteTextures(1, &shadow_maps);
-        shadow_fbo = 0;
-        shadow_maps = 0;
-        shadow_resolution_applied = 0;
+        glDeleteFramebuffers(1, &directional_shadow_fbo);
+        glDeleteFramebuffers(1, &point_shadow_fbo);
+        glDeleteTextures(1, &directional_shadow_maps);
+        glDeleteTextures(static_cast<GLsizei>(max_point_shadow_lights), point_shadow_maps.data());
+        directional_shadow_fbo = 0;
+        directional_shadow_maps = 0;
+        point_shadow_fbo = 0;
+        point_shadow_maps.fill(0);  // pain
+        directional_shadow_resolution_applied = 0;
+        point_shadow_resolution_applied = 0;
         delete shaderProgram;
         shaderProgram = nullptr;
-        if (shadow_shader) {
-            glDeleteProgram(shadow_shader->ID);
-            shadow_shader.reset();
+        if (directional_shadow_shader) {
+            glDeleteProgram(directional_shadow_shader->ID);
+            directional_shadow_shader.reset();
+        }
+        if (point_shadow_shader) {
+            glDeleteProgram(point_shadow_shader->ID);
+            point_shadow_shader.reset();
         }
         SDL_GL_DestroyContext(gl_context);
         gl_context = nullptr;

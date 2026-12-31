@@ -55,9 +55,8 @@ namespace astra {
             }
             if (auto* bulb = try_get<point_light>(entity_id);
             bulb && found && queue.point_lights.size() < max_point_lights)
-            queue.point_lights.push_back({
-                    found->position, 
-                    bulb->color});
+                queue.point_lights.push_back({found->position, bulb->color,
+                    bulb->casts_shadows, bulb->shadow_range});
 
             if (auto* sun = try_get<directional_light>(entity_id);
                 sun && found && queue.directional_lights.size() < max_directional_lights)  // here comes the sun
