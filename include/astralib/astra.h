@@ -46,6 +46,32 @@ namespace astra {
     inline render_settings render_config;
     // deltatime
     inline float delta_time = 0.0f; // seconds since the last frame, set by poll_events
+    // input
+    enum class key_code : std::uint8_t {
+        a, b, c, d, e, f, g, h, i, j, k, l, m,
+        n, o, p, q, r, s, t, u, v, w, x, y, z,
+        num_0, num_1, num_2, num_3, num_4, num_5, num_6, num_7, num_8, num_9,
+        up, down, left, right,
+        space, enter, escape, tab, backspace,
+        left_shift, right_shift, left_ctrl, right_ctrl, left_alt, right_alt,
+        count  // not a key but used to size arrays
+    };
+    enum class mouse_button : std::uint8_t { left, right, middle, count };
+
+    bool key_down(key_code code);      // held right now
+    bool key_pressed(key_code code);   // went down this frame
+    bool key_released(key_code code);  // went up this frame
+
+    bool mouse_down(mouse_button button);
+    bool mouse_pressed(mouse_button button);
+    bool mouse_released(mouse_button button);
+
+    glm::vec2 mouse_position();  // window coordinates
+    glm::vec2 mouse_delta();     // movement this frame
+    float mouse_scroll();        // wheel movement this frame
+    void set_mouse_captured(bool captured);  // hides and locks the cursor
+
+    void request_quit();  // makes is_render_running() return false
     // components ---
     // i keep forgetting order metters so remember, pos-rot-scale-matrix
     struct transform {
@@ -66,8 +92,11 @@ namespace astra {
         std::string path;
     };
 
+    struct shader_id { std::uint32_t index = 0; };  // 0 = the engine's default
+
     struct mesh_ref {
         model* shared = nullptr;
+        shader_id shader{};
     };
 
     // depends on transform
@@ -108,6 +137,7 @@ namespace astra {
     struct draw_command {
         const model* shared = nullptr; // the model and texture
         glm::mat4 matrix{1.0f};        // where it is as of build_frame
+        shader_id shader{};
     };
     inline constexpr std::size_t max_point_lights = 16;
     inline constexpr std::size_t max_directional_lights = 16;
@@ -177,6 +207,8 @@ namespace astra {
 }
 
     model* load_model(const std::string& obj_path, const std::string& texture_path);
+    // an empty path default to the existing shaders
+    shader_id load_shader(const std::string& fragment_path, const std::string& vertex_path = {});
     // initilization related shenanigans
     bool init(const init_settings& settings = {});
     // render related

@@ -13,7 +13,14 @@ namespace astra {
                 bool missing_texture) override;
         void render_frame(const render_queue& queue) override;
         void destroy() override;
+        shader_id load_shader(const std::string& fragment_path, const std::string& vertex_path) override;
         private:
+        struct user_shader {
+            std::string fragment_path;
+            std::string vertex_path;
+            std::unique_ptr<Shader> program;
+        };
+        std::vector<user_shader> user_shaders;  // shader_id.index - 1
         // directional light
         std::unique_ptr<Shader> directional_shadow_shader;
         unsigned int directional_shadow_fbo = 0;       // framebuffer to draw depth into
@@ -30,7 +37,9 @@ namespace astra {
         int point_shadow_resolution_applied = 0;
         int point_shadow_size = 0;
         void create_point_shadow_maps(int requested_size);
-        void draw_batches(const render_queue& queue, bool bind_textures);
+        void draw_batches(const render_queue& queue, bool color_pass, const glm::mat4& projection = glm::mat4(1.0f));
+        const Shader& shader_for(shader_id id) const;
+        void set_frame_uniforms(const Shader& program, const render_queue& queue, const glm::mat4& projection);
         void draw_directional_shadow_maps(const render_queue& queue);
         std::array<int, max_point_lights> point_shadow_layers{}; // -1 means no shadow like before
         void draw_point_shadow_maps(const render_queue& queue);

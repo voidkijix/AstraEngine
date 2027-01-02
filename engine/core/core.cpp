@@ -38,6 +38,10 @@ namespace astra {
     }
     // public render that forwards to the backend (which hopefully is still clean)
     void render_frame(const render_queue& queue) { if (active_renderer) active_renderer->render_frame(queue); }
+    shader_id load_shader(const std::string& fragment_path, const std::string& vertex_path) {
+        if (!active_renderer) return {};
+        return active_renderer->load_shader(fragment_path, vertex_path);
+    }
     bool is_render_running() {
         return is_running;
     }

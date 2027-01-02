@@ -62,6 +62,9 @@ namespace astra {
             // loooong loooooong maaaaaaaaaaaaaan
             directional_shadow_shader = std::make_unique<Shader>( "include/shader/directional_shadow.vert", "include/shader/directional_shadow.frag");
             point_shadow_shader = std::make_unique<Shader>( "include/shader/point_shadow.vert", "include/shader/point_shadow.frag");
+            // the engine should'nt draw without its own shaders
+            if (!shaderProgram->is_valid() || !directional_shadow_shader->is_valid()
+                || !point_shadow_shader->is_valid()) return false;
             return true;
         }
     // should get a reward for being the longest func ive ever seen
@@ -125,6 +128,32 @@ namespace astra {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
         glGenerateMipmap(GL_TEXTURE_2D);
         glBindVertexArray(0);
+    }
+    shader_id opengl_renderer::load_shader(const std::string& fragment_path,
+                                           const std::string& vertex_path) {
+        if (fragment_path.empty() & vertex_path.empty()) {return {};}
+        for (std::size_t i = 0; i < user_shaders.size(); i++) {
+            if (user_shaders[i].fragment_path == fragment_path && user_shaders[i].vertex_path == vertex_path) {
+                return shader_id{static_cast<std::uint32_t>(i + 1)};
+            }
+        }
+        // ternary operators are simple by design, but a pain to find once you get lost in your code
+        const std::string fragment_file = fragment_path.empty()
+            ? "include/shader/shader.frag"
+            : fragment_path;    
+        const std::string vertex_file = vertex_path.empty()
+            ? "include/shader/shader.vert"
+            : vertex_path;
+        auto program = std::make_unique<Shader>(vertex_file.c_str(), fragment_file.c_str());
+        if (!program->is_valid()) { return {}; }
+        user_shaders.push_back({fragment_path, vertex_path, std::move(program)});
+
+        return shader_id{static_cast<std::uint32_t>(user_shaders.size())};
+    }
+
+    const Shader& opengl_renderer::shader_for(shader_id id) const {
+        if (id.index == 0 || id.index > user_shaders.size()) return *shaderProgram;
+        return *user_shaders[id.index - 1].program;
     }
 
     void make_context_current() {
@@ -203,7 +232,8 @@ namespace astra {
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
-    void opengl_renderer::draw_batches(const render_queue& queue, bool bind_textures) {
+    void opengl_renderer::draw_batches(const render_queue& queue, bool color_pass, const glm::mat4& projection) {
+        const Shader* bound = nullptr;
         std::vector<glm::mat4> matrices;
         std::size_t start = 0;
 
@@ -211,9 +241,11 @@ namespace astra {
         // iam tired boss
         while (start < queue.commands.size()) {
             const model* current = queue.commands[start].shared;
+            const shader_id current_shader = queue.commands[start].shader; 
             matrices.clear();
             
-            while (start < queue.commands.size() && current == queue.commands[start].shared) {
+            while (start < queue.commands.size() && current == queue.commands[start].shared
+                && current_shader.index == queue.commands[start].shader.index) {
                 matrices.push_back(queue.commands[start].matrix);
                 start++; // old habits die hard
             }
@@ -223,10 +255,14 @@ namespace astra {
             glBufferData(GL_ARRAY_BUFFER, matrices.size() * sizeof(glm::mat4), matrices.data(), GL_DYNAMIC_DRAW); 
 
             // bind mesh-specific texture
-            if (bind_textures) { 
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, current->texture_ID);
-            glUniform1i(glGetUniformLocation(shaderProgram->ID, "texture_diffuse1"), 0);
+            if (color_pass) {
+                const Shader& program = shader_for(current_shader);
+                if (&program != bound) {
+                    set_frame_uniforms(program, queue, projection);
+                    bound = &program;
+                }
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, current->texture_ID);
             }
             // bind mesh-specific VAO and finnaly draw
             glBindVertexArray(current->VAO);
@@ -321,6 +357,52 @@ namespace astra {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         if (render_config.wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
     }
+    void opengl_renderer::set_frame_uniforms(const Shader& program, const render_queue& queue,
+                                             const glm::mat4& projection) {
+        
+        glUseProgram(program.ID);
+        program.setVec3("viewPos", queue.active_camera->position);
+        program.setMat4("view", queue.active_camera->view);
+        program.setMat4("projection", projection);
+        // shadow maps go on texture unit 1 and the model texture stays on 0
+        // this got big quick
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, directional_shadow_maps);
+        glUniform1i(glGetUniformLocation(program.ID, "directionalShadowMaps"), 1);
+        for (std::size_t i = 0; i < max_directional_shadow_lights; i++) {
+            program.setMat4("directionalLightSpace[" + std::to_string(i) + "]",
+                directional_light_matrices[i]);
+        }
+        for (std::size_t i = 0; i < max_point_shadow_lights; i++) {
+            const int unit = 2 + static_cast<int>(i);
+            glActiveTexture(GL_TEXTURE0 + unit);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, point_shadow_maps[i]);
+            const std::string name = "pointShadowMaps[" + std::to_string(i) + "]";
+            glUniform1i(glGetUniformLocation(program.ID, name.c_str()), unit);
+        }
+        // black unless there is a light
+        // pain and suffering
+        // never go past the shader array size, supposdly
+        const std::size_t point_count = std::min(queue.point_lights.size(), max_point_lights);
+        glUniform1i(glGetUniformLocation(program.ID, "pointLightCount"), static_cast<int>(point_count));
+        for (std::size_t i = 0; i < point_count; i++) {
+            const std::string slot = "[" + std::to_string(i) + "]";  // what on..
+            program.setVec3("pointLightPos" + slot, queue.point_lights[i].position);
+            program.setVec3("pointLightColor" + slot, queue.point_lights[i].color);
+            // AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+            glUniform1i(glGetUniformLocation(program.ID, ("pointShadowLayer" + slot).c_str()), point_shadow_layers[i]);
+            glUniform1f(glGetUniformLocation(program.ID, ("pointShadowRange" + slot).c_str()), queue.point_lights[i].shadow_range);
+        }
+        const std::size_t directional_count = std::min(queue.directional_lights.size(), max_directional_lights);
+        glUniform1i(glGetUniformLocation(program.ID, "directionalLightCount"), static_cast<int>(directional_count));
+        for (std::size_t i = 0; i < directional_count; i++) {
+            const std::string slot = "[" + std::to_string(i) + "]";
+            program.setVec3("directionalLightDir" + slot, queue.directional_lights[i].direction);
+            program.setVec3("directionalLightColor" + slot, queue.directional_lights[i].color);
+            glUniform1i(glGetUniformLocation(program.ID, ("directionalShadowLayer" + slot).c_str()), directional_shadow_layers[i]);
+        }
+        glUniform1i(glGetUniformLocation(program.ID, "texture_diffuse1"), 0);
+    }
     void opengl_renderer::render_frame(const render_queue& queue) {
         int width = 0, height = 0;
         SDL_GetWindowSizeInPixels(sdl_window, &width, &height);
@@ -370,56 +452,14 @@ namespace astra {
             return;
         }
         const frame_camera& eye = *queue.active_camera;
-        const glm::mat4 projection = glm::perspective(eye.lens.fov,
+        const glm::mat4 projection = glm::perspective(queue.active_camera->lens.fov,
             static_cast<float>(width) / static_cast<float>(height),
-            eye.lens.near_plane, eye.lens.far_plane);
+            queue.active_camera->lens.near_plane, queue.active_camera->lens.far_plane);
 
         draw_directional_shadow_maps(queue);
         draw_point_shadow_maps(queue); 
         glViewport(0, 0, width, height);
-        glUseProgram(shaderProgram->ID);
-        shaderProgram->setVec3("viewPos", eye.position);
-        shaderProgram->setMat4("view", eye.view);
-        shaderProgram->setMat4("projection", projection);
-        // shadow maps go on texture unit 1 and the model texture stays on 0
-        // this got big quick
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, directional_shadow_maps);
-        glUniform1i(glGetUniformLocation(shaderProgram->ID, "directionalShadowMaps"), 1);
-        for (std::size_t i = 0; i < max_directional_shadow_lights; i++) {
-            shaderProgram->setMat4("directionalLightSpace[" + std::to_string(i) + "]",
-                directional_light_matrices[i]);
-        }
-        for (std::size_t i = 0; i < max_point_shadow_lights; i++) {
-            const int unit = 2 + static_cast<int>(i);
-            glActiveTexture(GL_TEXTURE0 + unit);
-            glBindTexture(GL_TEXTURE_CUBE_MAP, point_shadow_maps[i]);
-            const std::string name = "pointShadowMaps[" + std::to_string(i) + "]";
-            glUniform1i(glGetUniformLocation(shaderProgram->ID, name.c_str()), unit);
-        }
-
-        // black unless there is a light
-        // pain and suffering
-        // never go past the shader array size
-        const std::size_t point_count = std::min(queue.point_lights.size(), max_point_lights);
-        glUniform1i(glGetUniformLocation(shaderProgram->ID, "pointLightCount"), static_cast<int>(point_count));
-        for (std::size_t i = 0; i < point_count; i++) {
-            const std::string slot = "[" + std::to_string(i) + "]";  // what on..
-            shaderProgram->setVec3("pointLightPos" + slot, queue.point_lights[i].position);
-            shaderProgram->setVec3("pointLightColor" + slot, queue.point_lights[i].color);
-            // AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-            glUniform1i(glGetUniformLocation(shaderProgram->ID, ("pointShadowLayer" + slot).c_str()), point_shadow_layers[i]);
-            glUniform1f(glGetUniformLocation(shaderProgram->ID, ("pointShadowRange" + slot).c_str()), queue.point_lights[i].shadow_range);
-        }
-        const std::size_t directional_count = std::min(queue.directional_lights.size(), max_directional_lights);
-        glUniform1i(glGetUniformLocation(shaderProgram->ID, "directionalLightCount"), static_cast<int>(directional_count));
-        for (std::size_t i = 0; i < directional_count; i++) {
-            const std::string slot = "[" + std::to_string(i) + "]";
-            shaderProgram->setVec3("directionalLightDir" + slot, queue.directional_lights[i].direction);
-            shaderProgram->setVec3("directionalLightColor" + slot, queue.directional_lights[i].color);
-            glUniform1i(glGetUniformLocation(shaderProgram->ID, ("directionalShadowLayer" + slot).c_str()), directional_shadow_layers[i]);
-        }
-        draw_batches(queue, true);
+        draw_batches(queue, true, projection);
         SDL_GL_SwapWindow(sdl_window);
     }
     // you see the data in this picture, i would like them gone. said the mafia boss
@@ -445,16 +485,11 @@ namespace astra {
         point_shadow_maps.fill(0);  // pain
         directional_shadow_resolution_applied = 0;
         point_shadow_resolution_applied = 0;
+        user_shaders.clear();
         delete shaderProgram;
         shaderProgram = nullptr;
-        if (directional_shadow_shader) {
-            glDeleteProgram(directional_shadow_shader->ID);
-            directional_shadow_shader.reset();
-        }
-        if (point_shadow_shader) {
-            glDeleteProgram(point_shadow_shader->ID);
-            point_shadow_shader.reset();
-        }
+        directional_shadow_shader.reset();
+        point_shadow_shader.reset();
         SDL_GL_DestroyContext(gl_context);
         gl_context = nullptr;
     }

@@ -12,7 +12,7 @@ This engine is simple though limited as we speak, but hopefully in the near futu
 Ill eventually add more to this engine in due time, but for now bear with this  
 I hope that this engine will eventually be developed further into something more grand  
   
-there are shaders by default, sadly you cant change them yet, but i plan to make it changeable    
+there are shaders by default and you can provide your own but it requires the same inputs and outputs   
   
 astra.h is the core api of this enginem  Interacting directly with the engine using an ECS system  
 navis.h is the abstraction of astra.h made simply for ease of use  

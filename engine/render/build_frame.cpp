@@ -67,12 +67,13 @@ namespace astra {
 
             if (!ref || !found || !ref->shared) {continue; }
                 rebuild_matrix(*found);
-                queue.commands.push_back({ref->shared, found->matrix});
+                queue.commands.push_back({ref->shared, found->matrix, ref->shader});
             }
             // sort is a very neat function
             // AA BB AA BB becomes AA AA BB BB, saves alot of time..although does use a bit more cpu but its fiiiiine
             std::sort(queue.commands.begin(), queue.commands.end(),
             [](const draw_command& first, const draw_command& second) {
+                if (first.shader.index != second.shader.index) return first.shader.index < second.shader.index;
                 return std::less<const model*>{}(first.shared, second.shared);
             });
         }

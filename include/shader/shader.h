@@ -10,12 +10,11 @@
 #include <sstream>
 #include <iostream>
 
-// i stole this, i understand it thankfully but keep in mind i didnt make it
+// i stole this and modified it, i understand it thankfully but keep in mind i didnt make it
 
 class Shader {
 public:
-    unsigned int ID; // OpenGL Shader Program ID
-
+    unsigned int ID = 0; // 0 means the shader failed
     // Constructor reads and builds the shader
     Shader(const char* vertexPath, const char* fragmentPath) {
         // 1. Retrieve the vertex/fragment source code from filePath
@@ -45,40 +44,52 @@ public:
             // Convert stream into string
             vertexCode = vShaderStream.str();
             fragmentCode = fShaderStream.str();
-        } 
-        catch (std::ifstream::failure& e) {
-            std::cout << "ERROR::SHADER::FILE_NOT_SUCCESSFULLY_READ: " << e.what() << std::endl;
+        }
+        catch (const std::ifstream::failure& error) {
+            std::cout << "ERROR::SHADER::FILE_NOT_SUCCESSFULLY_READ: " << vertexPath
+                      << " / " << fragmentPath << " " << error.what() << std::endl;
+            return; // ID stays 0
         }
 
         const char* vShaderCode = vertexCode.c_str();
         const char* fShaderCode = fragmentCode.c_str();
 
-        // 2. Compile shaders
-        unsigned int vertex, fragment;
-
-        // Vertex Shader
-        vertex = glCreateShader(GL_VERTEX_SHADER);
+        // Compile shaders
+        const unsigned int vertex = glCreateShader(GL_VERTEX_SHADER);
         glShaderSource(vertex, 1, &vShaderCode, NULL);
         glCompileShader(vertex);
-        checkCompileErrors(vertex, "VERTEX");
+        const bool vertex_ok = checkCompileErrors(vertex, "VERTEX");
 
-        // Fragment Shader
-        fragment = glCreateShader(GL_FRAGMENT_SHADER);
+        // Fragment shaders
+        const unsigned int fragment = glCreateShader(GL_FRAGMENT_SHADER);
         glShaderSource(fragment, 1, &fShaderCode, NULL);
         glCompileShader(fragment);
-        checkCompileErrors(fragment, "FRAGMENT");
+        const bool fragment_ok = checkCompileErrors(fragment, "FRAGMENT");
 
-        // Shader Program
+        // Shader program
         ID = glCreateProgram();
         glAttachShader(ID, vertex);
         glAttachShader(ID, fragment);
         glLinkProgram(ID);
-        checkCompileErrors(ID, "PROGRAM");
+        const bool link_ok = checkCompileErrors(ID, "PROGRAM");
 
-        // Delete the shaders as they're linked into our program now and no longer necessary
         glDeleteShader(vertex);
         glDeleteShader(fragment);
+
+        if (!vertex_ok || !fragment_ok || !link_ok) {
+            std::cout << "shader failed: " << vertexPath << " / " << fragmentPath << std::endl;
+            glDeleteProgram(ID);
+            ID = 0;
+        }
     }
+
+    ~Shader() { glDeleteProgram(ID); } // deleting 0 does nothing
+
+    // one owner per program, otherwise it gets deleted twice
+    Shader(const Shader&) = delete;
+    Shader& operator=(const Shader&) = delete;
+
+    bool is_valid() const { return ID != 0; }
 
     // Activate the shader program
     void use() { 
@@ -96,7 +107,7 @@ public:
 
 private:
     // Utility function for checking shader compilation/linking errors
-    void checkCompileErrors(unsigned int shader, std::string type) {
+    bool checkCompileErrors(unsigned int shader, std::string type) {
         int success;
         char infoLog[1024];
         if (type != "PROGRAM") {
@@ -112,6 +123,7 @@ private:
                 std::cout << "ERROR::PROGRAM_LINKING_ERROR of type: " << type << "\n" << infoLog << "\n -- --------------------------------------------------- -- " << std::endl;
             }
         }
+        return success != 0;
     }
 };
 
